@@ -59,11 +59,13 @@ Cross-turn context combines bounded user/reply text with deterministic summaries
 
 An interactive run captures approved memory notes at launch. Notes are stored locally, shown as background context, and managed through `/memory`. A model can propose a note during an interactive run. Approval updates the note and records the command in one store transaction. Scheduled jobs receive their explicit task and procedure context. Deleting a chat removes its pending proposals.
 
-Within a run, compaction copies messages without changing the original log, tool-call IDs or provider reasoning blocks. The newest three tool results stay intact; large older outputs retain head/tail excerpts and saved-event references. Stored event text is still bounded to 18,000 characters. History retrieval is bounded and cancellation-aware; it cannot prove current page/file state.
+Within a run, the initial compaction pass keeps the newest three tool results and makes head/tail excerpts of large older outputs with saved-event references. The request uses a copy of the messages. Stored event text is bounded to 18,000 characters. History retrieval is bounded and cancellation-aware.
+
+Each model request starts with the configured recent-turn window and the existing byte ceiling. LiteAgent uses available model metadata to estimate an input budget, including an output reserve for shared context windows. The request projection drops complete older exchanges first, then shortens tool observations as needed. It retains the active request, steering, tool pairing and saved history. Older providers without capacity metadata use the baseline window. This projection requires no additional inference and persists the last request's context metrics on its run.
 
 `usage.go` captures numeric response fields through a request-local context value. Requests, elapsed model time, totals, coverage and last-request counts are persisted on each run with rollback on save failure. The VS Code adapter reads explicitly marked tokenizer estimates and tracks their coverage separately from provider-reported tokens. Missing values remain absent. Failed completions can record usage without retaining partial tool calls. The read-only `conversation_usage` tool returns saved per-reply and conversation metrics on request.
 
-`GET /api/status?chat_id=ID` builds a read-only report from a consistent state/execution snapshot, then releases `runMu` before formatting. It performs no model discovery, inference or browser requests. The web panel and `/status` command share this report; token totals, queue counts and reply details are scoped to the selected chat. Endpoint userinfo/query/fragment and saved secrets are excluded. Provider/model and Ollama context-limit provenance are captured when the run starts; process uptime is not persisted across restarts.
+`GET /api/status?chat_id=ID` builds a read-only report from a consistent state/execution snapshot, then releases `runMu` before formatting. It performs no model discovery, inference or browser requests. The web panel and `/status` command share this report. Token totals, queue counts and reply details are scoped to the selected chat. Endpoint userinfo/query/fragment and saved secrets are excluded. Last-request context provenance comes from the worker's projection.
 
 ## Persistence and schedules
 
@@ -72,6 +74,8 @@ Within a run, compaction copies messages without changing the original log, tool
 The scheduler checks every five seconds. An occurrence and its run are claimed in one transaction. Agent jobs wait while another operation is active; reminders can be recorded immediately. Missed occurrences run once on return. Failed/interrupted jobs pause instead of automatically retrying actions.
 
 ## Interface
+
+The chat renders assistant and command text through `web/markdown.js`. It creates a fixed set of DOM elements and appends reply text through text nodes. Only validated absolute HTTP(S) links become anchors. Code and unsupported HTML remain literal. The renderer bounds nesting and switches very large replies to plain text.
 
 The UI polls state and ignores stale responses using a revision counter. The composer opens a compact model/reasoning panel. `GET /api/reasoning` discovers controls for the selected model without holding `runMu`; a bounded in-memory cache is scoped to provider, endpoint, model and credential. State polling never performs network discovery. Unknown capabilities expose only Auto in the picker. Visible reasoning is stored as `thinking` events and rendered in a separate collapsible timeline; opaque provider blocks remain confined to the current tool loop. The browser-local Show thinking preference only changes rendering; it does not control model reasoning effort or alter context. Saved credentials never enter public state. Notification preferences and delivery markers are browser-local; desktop alerts require permission and audio requires a page interaction.
 

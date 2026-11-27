@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -279,9 +280,18 @@ func compactToolResult(m Message) string {
 	if len([]rune(m.Content)) <= 3000 {
 		return m.Content
 	}
-	excerpt := historyExcerpt(m.Content, 1800)
+	return toolResultExcerpt(m, 1800)
+}
+
+func toolResultExcerpt(m Message, size int) string {
+	var reference string
 	if m.HistoryRunID != "" {
-		excerpt += fmt.Sprintf("\nSaved result: conversation_history(run_id=%q, event_index=%d).", m.HistoryRunID, m.HistoryEvent)
+		reference = fmt.Sprintf("\nSaved result: conversation_history(run_id=%q, event_index=%d).", m.HistoryRunID, m.HistoryEvent)
 	}
-	return excerpt
+	text := strings.TrimSuffix(m.Content, reference)
+	excerpt := historyExcerpt(text, size)
+	if excerpt == text {
+		return m.Content
+	}
+	return excerpt + reference
 }

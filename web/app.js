@@ -281,19 +281,6 @@ function renderHistory() {
     list.append(row);
   }
 }
-function markdown(text) {
-  const node = el('div', undefined, 'markdown');
-  if (!window.marked || !window.DOMPurify) { node.textContent = text; return node; }
-  node.innerHTML = DOMPurify.sanitize(marked.parse(text, {breaks: true}), {
-    ALLOWED_TAGS: ['p', 'br', 'strong', 'em', 'del', 'code', 'pre', 'ul', 'ol', 'li', 'blockquote', 'h1', 'h2', 'h3', 'h4', 'hr', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'a'],
-    ALLOWED_ATTR: ['href', 'title', 'start'],
-  });
-  for (const link of node.querySelectorAll('a')) {
-    if (!/^https?:\/\//i.test(link.getAttribute('href') || '')) link.removeAttribute('href');
-    else { link.target = '_blank'; link.rel = 'noopener noreferrer'; }
-  }
-  return node;
-}
 function trace(run) {
   const actions = run.events.filter(event => event.kind === 'tool');
   if (!actions.length && !run.events.some(event => event.kind === 'error')) return null;

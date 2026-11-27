@@ -90,7 +90,7 @@ func TestUsagePersistsAcrossToolsFailureAndRestart(t *testing.T) {
 	}
 	original := a.store.path
 	a.store.path = filepath.Join(t.TempDir(), "missing", "state.json")
-	if err := a.store.modelRequestStarted(run.ID); err == nil {
+	if err := a.store.modelRequestStarted(run.ID, modelRequestContext{}); err == nil {
 		t.Fatal("expected persistence failure")
 	}
 	if a.store.Snapshot().Runs[0].Metrics.Requests != 2 {

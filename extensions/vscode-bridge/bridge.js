@@ -8,6 +8,12 @@ function reply(res, status, value) {
   res.writeHead(status, {'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'});
   res.end(JSON.stringify(value));
 }
+function modelMetadata(model) {
+  const metadata = {id: modelID(model), object: 'model', name: model.name, owned_by: model.vendor};
+  const limit = model.maxInputTokens;
+  if (Number.isSafeInteger(limit) && limit > 0) metadata.max_input_tokens = limit;
+  return metadata;
+}
 function errorResponse(error) {
   if (error instanceof BridgeError) return {status: error.status, message: error.message};
   // Provider errors may contain user content or credentials. Report the category.
@@ -49,7 +55,7 @@ async function startBridge(vscode, {token, port = 8788, timeoutMs = 900000, canS
       timer = setTimeout(abort, req.url === '/v1/models' ? Math.min(10000, timeoutMs) : timeoutMs);
       const models = await cancellable(vscode.lm.selectChatModels(), source.token);
       if (req.url === '/v1/models') {
-        reply(res, 200, {object: 'list', data: models.map(model => ({id: modelID(model), object: 'model', name: model.name, owned_by: model.vendor}))});
+        reply(res, 200, {object: 'list', data: models.map(modelMetadata)});
       } else {
         if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') throw new BridgeError(415, 'Use Content-Type: application/json.');
         const body = await cancellable(readBody(req), source.token);

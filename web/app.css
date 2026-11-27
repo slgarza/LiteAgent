@@ -128,9 +128,10 @@ button.model-menu-toggle { min-width: 0; min-height: 36px; max-width: min(72%, 3
 .speaker { font-size: var(--text-sm); font-weight: 500; margin-bottom: var(--space-sm); }
 .loaded-skills, .scheduled-label { font-size: var(--text-sm); color: var(--color-cool); margin-bottom: var(--space-sm); }
 .markdown { line-height: 1.7; }
+.markdown-plain { white-space: pre-wrap; }
 .markdown > :first-child { margin-top: 0; }
 .markdown p { margin-block: var(--space-sm); max-width: 75ch; }
-.markdown h1, .markdown h2, .markdown h3, .markdown h4 { font-size: var(--text-lg); line-height: 1.35; margin-block: var(--space-lg) var(--space-xs); max-width: 60ch; }
+.markdown :is(h1, h2, h3, h4, h5, h6) { font-size: var(--text-lg); line-height: 1.35; margin-block: var(--space-lg) var(--space-xs); max-width: 60ch; }
 .markdown ul, .markdown ol { padding-left: var(--space-lg); margin-block: var(--space-sm); }
 .markdown li { margin-bottom: var(--space-2xs); }
 .markdown pre, .event pre { font-family: var(--font-outlier); font-size: var(--text-sm); line-height: 1.55; padding: var(--space-md); background: var(--color-paper-3); color: var(--color-ink-2); border-radius: var(--radius-pill); overflow-x: auto; }

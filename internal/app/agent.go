@@ -230,7 +230,7 @@ func agentMessages(run Run, c Config, skills []Skill, history []Message, current
 		loc = time.UTC
 	}
 	context := "Current local date and time: " + current.In(loc).Format("2006-01-02 15:04 Monday") + ". Time zone: " + c.Timezone + "."
-	context += "\nCurrent run ID: " + run.ID + ". Older action details are available through conversation_history within this chat."
+	context += "\nCurrent run ID: " + run.ID + ". Saved prompts, replies and action details are available through conversation_history within this chat."
 	if run.Origin == "scheduled" {
 		context += "\nThis turn is an already scheduled execution. Perform the requested skill now; do not create a new schedule."
 	}
@@ -348,6 +348,8 @@ func (a *App) executeRun(ctx context.Context, run Run, c Config, skills []Skill,
 	actions, failures := 0, 0
 	modelCalls := 0
 	runMessageIndex := len(msgs) - 1
+	limits := a.modelContext(ctx, c, false)
+	checkedContext := false
 	for modelCalls < c.MaxSteps+c.toolFailureLimit()+5 {
 		if ctx.Err() != nil {
 			return
@@ -370,18 +372,33 @@ func (a *App) executeRun(ctx context.Context, run Run, c Config, skills []Skill,
 			requestTools = nil
 			requestMessages[runMessageIndex].Content += "\nThe tool budget is exhausted. Make no more tool calls. Summarize the recorded results and state what remains unfinished."
 		}
-		if err := a.store.modelRequestStarted(run.ID); err != nil {
+		if !checkedContext && (messageBytes(history) >= 4000 || messageBytes(requestMessages[runMessageIndex+1:]) >= 8000) {
+			limits = a.modelContext(ctx, c, true)
+			checkedContext = true
+		}
+		requestConfig := c
+		if c.Provider == "ollama" && limits.Window > 0 {
+			requestConfig.ContextTokens = min(c.contextTokens(), limits.Window)
+		}
+		requestMessages, projection := projectContext(requestMessages, runMessageIndex, requestTools, requestContext(c, limits))
+		if ctx.Err() != nil {
+			return
+		}
+		if err := a.store.modelRequestStarted(run.ID, projection); err != nil {
 			result = "Could not save model request: " + err.Error()
 			return
 		}
 		started := time.Now()
-		msg, err := complete(ctx, c, requestMessages, requestTools)
+		msg, err := complete(ctx, requestConfig, requestMessages, requestTools)
 		if saveErr := a.store.modelRequestFinished(run.ID, msg.Usage, time.Since(started)); saveErr != nil {
 			result = "Could not save model usage: " + saveErr.Error()
 			return
 		}
 		if err != nil {
 			result = err.Error()
+			if projection.InputBudget > 0 && projection.EstimatedInput > projection.InputBudget {
+				result += "\n\nThe remaining request may exceed the model's input budget. Try a shorter request or a model with a larger context window."
+			}
 			logEvent("error", "", result)
 			return
 		}

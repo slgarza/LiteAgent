@@ -30,7 +30,7 @@ func TestWorkspaceUI(t *testing.T) {
 		case "/api/show":
 			fmt.Fprint(w, `{"thinking":{"values":[false,true],"default":true}}`)
 		case "/models/test-agent":
-			fmt.Fprint(w, `{"id":"test-agent","supported_reasoning_efforts":["low","high","xhigh"]}`)
+			fmt.Fprint(w, `{"id":"test-agent","context_length":16384,"supported_reasoning_efforts":["low","high","xhigh"]}`)
 		case "/models/test-model":
 			fmt.Fprint(w, `{"id":"test-model"}`)
 		case "/responses":
@@ -76,9 +76,18 @@ func TestWorkspaceUI(t *testing.T) {
 				http.Error(w, "missing bridge token", 401)
 				return
 			}
-			fmt.Fprint(w, `{"data":[{"id":"fixture/text"},{"id":"fixture/tool"}]}`)
+			fmt.Fprint(w, `{"data":[{"id":"fixture/text","max_input_tokens":16384},{"id":"fixture/tool"}]}`)
 		case "/vscode/chat/completions":
-			fmt.Fprint(w, `{"liteagent_usage_estimate":{"input_tokens":175,"output_tokens":13},"choices":[{"message":{"content":"The checklist is ready."}}]}`)
+			reply, _ := json.Marshal("# Review summary\n\n" +
+				"**Action items** and *notes*.\nUse `report.txt` here.\n\n" +
+				"- Totals\n  1. Confirm figures\n\n" +
+				"> Pending approval.\n\n" +
+				"| Field | Value |\n| --- | --- |\n| Date | Today |\n\n" +
+				"```html\n<sample>\n```\n\n" +
+				"    Identifiers are literal.\n\n" +
+				"[Report](https://example.test/report) and [Email reports](mailto:reports@example.test).\n\n" +
+				"<span class=\"fixture-markup\">Literal HTML</span>")
+			fmt.Fprintf(w, `{"liteagent_usage_estimate":{"input_tokens":175,"output_tokens":13},"choices":[{"message":{"content":%s}}]}`, reply)
 		case "/slow/models":
 			close(slowStarted)
 			select {
@@ -486,6 +495,7 @@ notificationAudio=null;document.querySelector('[data-settings-tab=notifications]
 	}
 	script("openCommandUI('/status')")
 	await("document.getElementById('status-content').textContent.includes('5200 in / 400 out') && document.getElementById('status-content').textContent.includes('50.0% hit')")
+	await("document.getElementById('status-content').textContent.includes('Last request context') && document.getElementById('status-content').textContent.includes('preflight budget')")
 	if string(script("return !document.getElementById('status-content').textContent.includes('ui-secret') && document.querySelectorAll('#status-content img').length===0")) != "true" {
 		t.Fatal("status exposed a credential or rendered untrusted HTML")
 	}
@@ -560,6 +570,39 @@ notificationAudio=null;document.querySelector('[data-settings-tab=notifications]
 	bridgeReply := waitRun(t, a, postChat(t, a, "", "Prepare a checklist.").ID)
 	script(fmt.Sprintf("selectChat(%q)", bridgeReply.ChatID))
 	await("document.querySelector('.reply-usage')?.textContent.includes('175 in / 13 out tokens (est.)')")
+	if raw := script(`
+		const reply = document.querySelector('.markdown');
+		const links = reply.querySelectorAll('a[href]');
+		const codeBlocks = [...reply.querySelectorAll('pre code')].map(node => node.textContent.trim());
+		const tick = String.fromCharCode(96);
+		const path = 'C:' + String.fromCharCode(92) + 'Reports' + String.fromCharCode(92);
+		const inline = markdown('Path ' + tick + path + tick + ' and _https://example.test_.');
+		const longItem = 'a_'.repeat(79000);
+		const checks = {
+			'heading': reply.querySelector('h1')?.textContent === 'Review summary',
+			'emphasis and line break': reply.querySelector('p strong')?.textContent === 'Action items' &&
+				reply.querySelector('p em')?.textContent === 'notes' && !!reply.querySelector('p br'),
+			'inline code': reply.querySelector('p code')?.textContent === 'report.txt',
+			'nested list': reply.querySelector('ul li ol li')?.textContent.trim() === 'Confirm figures',
+			'quote': reply.querySelector('blockquote')?.textContent.trim() === 'Pending approval.',
+			'table': reply.querySelector('table thead th')?.textContent === 'Field' &&
+				reply.querySelector('table tbody td:last-child')?.textContent === 'Today',
+			'fenced and indented code': codeBlocks.join('|') === '<sample>|Identifiers are literal.' && !reply.querySelector('sample'),
+			'web links only': links.length === 1 && links[0].textContent === 'Report' &&
+				links[0].href === 'https://example.test/report' && links[0].target === '_blank' &&
+				links[0].relList.contains('noopener') && links[0].relList.contains('noreferrer') &&
+				reply.textContent.includes('Email reports'),
+			'raw HTML remains text': !reply.querySelector('.fixture-markup') &&
+				reply.textContent.includes('<span class="fixture-markup">Literal HTML</span>'),
+			'literal backslash in inline code': inline.querySelector('code')?.textContent === path,
+			'emphasized link destination': inline.querySelector('em a')?.href === 'https://example.test/',
+			'long list item': markdown('- ' + longItem).querySelector('ul li')?.textContent === longItem,
+			'no bundled renderer globals': !window.marked && !window.DOMPurify
+		};
+		return Object.keys(checks).filter(key => !checks[key]);
+	`); string(raw) != "[]" {
+		t.Fatalf("chat Markdown fixture failed: %s", raw)
+	}
 	script("openCommandUI('/status')")
 	await("document.getElementById('status-content').textContent.includes('Tokens · VS Code estimates') && document.getElementById('status-content').textContent.includes('175 in / 13 out')")
 	script("document.getElementById('status-dialog').close()")

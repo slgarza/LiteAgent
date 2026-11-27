@@ -177,6 +177,10 @@ func workspaceStatus(st State, chatID, active string, canSteer, queueBlocked boo
 	cache, context := "Not reported for the last request", "Not reported for the last request"
 	if latest != nil && latest.Metrics != nil {
 		u := latest.Metrics.LastUsage
+		capacity := "configured"
+		if p := latest.Metrics.LastContext; p != nil && p.CapacityKind != "" {
+			capacity = p.CapacityKind
+		}
 		if u.Cached != nil {
 			cache = fmt.Sprintf("%d cached input tokens", *u.Cached)
 			if u.Input != nil && *u.Input > 0 && *u.Cached <= *u.Input {
@@ -189,12 +193,15 @@ func workspaceStatus(st State, chatID, active string, canSteer, queueBlocked boo
 		if u.Input != nil {
 			context = tokenText(u.Input) + " input tokens · model " + latest.Model
 			if latest.ContextLimit > 0 {
-				context += fmt.Sprintf(" / %d configured (%.1f%%)", latest.ContextLimit, 100*float64(*u.Input)/float64(latest.ContextLimit))
+				context += fmt.Sprintf(" / %d %s (%.1f%%)", latest.ContextLimit, capacity, 100*float64(*u.Input)/float64(latest.ContextLimit))
 			} else {
 				context += " · capacity not reported"
 			}
 		} else if u.EstimatedInput != nil {
 			context = tokenText(u.EstimatedInput) + " estimated input tokens · model " + latest.Model
+			if latest.ContextLimit > 0 {
+				context += fmt.Sprintf(" / %d %s", latest.ContextLimit, capacity)
+			}
 		}
 	}
 	history := chatContext(st, chatID)
@@ -206,7 +213,24 @@ func workspaceStatus(st State, chatID, active string, canSteer, queueBlocked boo
 	if chat != nil && chat.ContextResetID != "" {
 		reset = "After last /reset; older history remains saved"
 	}
-	add("Context & cache", StatusRow{"Last request input", context}, StatusRow{"Cache · last request", cache}, StatusRow{"Automatic history", fmt.Sprintf("%d/%d turns · %d/16000 bytes", len(history)/2, c.historyTurns(), size)}, StatusRow{"History boundary", reset})
+	contextRows := []StatusRow{
+		{"Last request input", context},
+		{"Cache · last request", cache},
+		{"Automatic history", fmt.Sprintf("Up to %d/%d turns · %d/16000 bytes", len(history)/2, c.historyTurns(), size)},
+		{"History boundary", reset},
+	}
+	if latest != nil && latest.Metrics != nil && latest.Metrics.LastContext != nil {
+		p := latest.Metrics.LastContext
+		projection := fmt.Sprintf("%d turns · %d bytes · %d estimated input tokens", p.HistoryTurns, p.HistoryBytes, p.EstimatedInput)
+		if p.InputBudget > 0 {
+			projection += fmt.Sprintf(" / %d preflight budget", p.InputBudget)
+		}
+		if p.TrimmedTurns > 0 || p.CompactedTools > 0 {
+			projection += fmt.Sprintf(" · trimmed %d older turns, reduced %d tool results", p.TrimmedTurns, p.CompactedTools)
+		}
+		contextRows = append(contextRows, StatusRow{"Last request context", projection})
+	}
+	add("Context & cache", contextRows...)
 	activity := "idle"
 	if active != "" {
 		activity = "working in another chat"

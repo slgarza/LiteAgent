@@ -229,7 +229,7 @@ func (a *App) command(ctx context.Context, input ChatRequest) (Run, error) {
 		for _, m := range history {
 			chars += len(m.Content)
 		}
-		reply = fmt.Sprintf("Automatic context: %d recent turns, %d bytes, including recorded action summaries. Configured maximum: %d turns, subject to the history size budget. One turn is one user request and assistant reply. Older saved actions can be consulted with conversation_history. Thinking display does not change context. /reset starts fresh without deleting saved history or schedules.", len(history)/2, chars, c.historyTurns())
+		reply = fmt.Sprintf("Automatic context: up to %d recent turns and %d bytes, including recorded action summaries. Configured maximum: %d turns, subject to the history size budget and any known model context limit. /status shows the context used in the latest model request. Older saved turns and actions can be consulted with conversation_history. /reset starts fresh without deleting saved history or schedules.", len(history)/2, chars, c.historyTurns())
 	case "/retry":
 		for _, previous := range a.store.Snapshot().Runs {
 			if previous.ChatID != chatID || previous.Origin != "user" {

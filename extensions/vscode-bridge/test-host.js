@@ -16,6 +16,7 @@ async function runTests() {
     const catalog = await (await fetch(bridge.url + '/models', {headers})).json();
     const model = catalog.data.find(m => m.owned_by === 'liteagent-fixture');
     assert.ok(model, 'fixture model was not discovered by the native VS Code API');
+    assert.equal(model.max_input_tokens, 8192, 'missing the per-model input limit');
     const messages = [{role: 'system', content: 'Read files using tools.'}, {role: 'user', content: 'Read the report.'}];
     const tools = [{type: 'function', function: {name: 'filesystem_read', description: 'Read a fixture', parameters: {type: 'object', properties: {path: {type: 'string'}}}}}];
     const post = async inputTokens => {

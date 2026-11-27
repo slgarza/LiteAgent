@@ -18,12 +18,16 @@ Models and providers
 Ollama, model weights and remote API access are configured separately. Their
 respective licenses and terms apply independently of the LiteAgent source code.
 
-Embedded chat rendering
------------------------
+Historical chat rendering notices
+---------------------------------
 Marked 18.2.0 (MIT): https://github.com/markedjs/marked
 DOMPurify 3.4.17 (Apache-2.0 option): https://github.com/cure53/DOMPurify
-These libraries are bundled locally. Their license texts are reproduced in
+Earlier LiteAgent builds bundled these libraries. Current builds use
+LiteAgent's own Markdown renderer. The historical license texts remain in
 LICENSES.txt in the distribution and web/LICENSES.txt in the source tree.
+
+Interface references
+--------------------
 
 The UI follows familiar chat conventions, with Open WebUI's documented chat
 interface as a reference. No Open WebUI source code is included.

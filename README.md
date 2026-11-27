@@ -11,6 +11,7 @@ A local assistant with a web chat, browser automation, text and Office file tool
 - Ollama, OpenAI-compatible APIs, OpenAI Responses and Anthropic.
 - VS Code as a model provider through the optional local bridge extension.
 - Model and reasoning controls in the message composer, with optional collapsible model-provided thinking.
+- First-party rendering for common chat Markdown, with literal HTML and HTTP(S) links.
 - Automatic discovery of installed Ollama models and first-run setup guidance.
 - Windows production executable without a console; Quit from the interface.
 - Chrome automation and local text-file inspection, creation and editing.
@@ -20,6 +21,7 @@ A local assistant with a web chat, browser automation, text and Office file tool
 - Detailed session status with provider-reported tokens, VS Code estimates, cache, context, execution and queue information.
 - Settings for connections, timeouts, notifications, schedules, skills and MCP servers.
 - Persistent local conversations with retrievable prompts, replies and action records, including after failed replies.
+- Request context adapts to the model's known input capacity, with actual history inclusion shown in status.
 - Local memory for user-approved preferences and lessons across interactive chats.
 - Configurable limits: 30 successful actions per reply by default, with failures counted separately.
 

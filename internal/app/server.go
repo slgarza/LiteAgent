@@ -44,6 +44,7 @@ type App struct {
 	reasoningKey     [32]byte
 	reasoningInfo    reasoningCapabilities
 	reasoningRequest uint64
+	reasoningChecked time.Time
 }
 
 func (a *App) logError(err error) { log.Printf("LiteAgent: %v", err) }

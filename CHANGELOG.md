@@ -50,6 +50,9 @@ Record user-visible work under **Unreleased**, grouped as Added, Changed, Fixed 
 
 ### Changed
 
+- Render common chat Markdown with native DOM elements in LiteAgent. Raw HTML stays as text and only absolute HTTP(S) links are clickable. Remove the embedded Marked and DOMPurify scripts.
+- Fit the model request to context capacity when available. LiteAgent drops older exchanges first, then shortens tool observations with links to saved history. `/status` shows what was sent. VS Code bridge 0.1.3 reports its model's input limit.
+
 - New configurations default to 30 successful actions per reply, plus a separate configurable ceiling of 10 failed calls. Settings exposes both limits; saved action limits are retained.
 - Explained Recent turns in context (up to 12 exchanges by default, subject to the history-size budget), saved history retrieval and thinking visibility in Settings, `/context` and the guides.
 

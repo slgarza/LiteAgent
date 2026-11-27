@@ -15,6 +15,7 @@ import (
 // Only metadata supplied by this connection can advertise model controls.
 // Protocol enums in settings.go are for validating manual overrides, not discovery.
 type reasoningCapabilities struct {
+	context contextLimits
 	Modes   []string `json:"modes"`
 	Known   bool     `json:"known"`
 	Default string   `json:"default,omitempty"`
@@ -40,11 +41,15 @@ func (a *App) cachedReasoning(c Config) reasoningCapabilities {
 }
 
 func (a *App) discoverReasoning(ctx context.Context, c Config) reasoningCapabilities {
+	return a.refreshReasoning(ctx, c, 10*time.Second)
+}
+
+func (a *App) refreshReasoning(ctx context.Context, c Config, timeout time.Duration) reasoningCapabilities {
 	a.reasoningMu.Lock()
 	a.reasoningRequest++
 	request := a.reasoningRequest
 	a.reasoningMu.Unlock()
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	info, err := modelReasoning(ctx, c)
 	if err != nil {
@@ -55,7 +60,7 @@ func (a *App) discoverReasoning(ctx context.Context, c Config) reasoningCapabili
 	current := reasoningKey(a.store.Snapshot().Config)
 	a.reasoningMu.Lock()
 	if request == a.reasoningRequest && current == reasoningKey(c) {
-		a.reasoningKey, a.reasoningInfo = current, info
+		a.reasoningKey, a.reasoningInfo, a.reasoningChecked = current, info, time.Now()
 	}
 	a.reasoningMu.Unlock()
 	return info
@@ -72,6 +77,20 @@ func modelReasoning(ctx context.Context, c Config) (reasoningCapabilities, error
 	if c.Provider == "vscode" {
 		info.Known = true
 		info.Note = "The VS Code bridge uses the model's default reasoning; it exposes no overrides."
+		var list struct {
+			Data []struct {
+				ID    string          `json:"id"`
+				Input json.RawMessage `json:"max_input_tokens"`
+			} `json:"data"`
+		}
+		if jsonRequest(ctx, c, http.MethodGet, "/models", nil, &list) == nil {
+			for _, model := range list.Data {
+				if model.ID == c.Model {
+					info.context.Input = contextTokenCount(model.Input)
+					break
+				}
+			}
+		}
 		return info, nil
 	}
 	add := func(mode string) {
@@ -81,13 +100,18 @@ func modelReasoning(ctx context.Context, c Config) (reasoningCapabilities, error
 	}
 	if c.Provider == "ollama" {
 		var data struct {
-			Thinking *struct {
+			ModelInfo map[string]json.RawMessage `json:"model_info"`
+			Thinking  *struct {
 				Values  []any `json:"values"`
 				Default any   `json:"default"`
 			} `json:"thinking"`
 		}
 		if err := jsonRequest(ctx, c, http.MethodPost, "/api/show", map[string]string{"model": c.Model}, &data); err != nil {
 			return info, err
+		}
+		var arch string
+		if json.Unmarshal(data.ModelInfo["general.architecture"], &arch) == nil && arch != "" {
+			info.context.Window = contextTokenCount(data.ModelInfo[arch+".context_length"])
 		}
 		if data.Thinking != nil && len(data.Thinking.Values) > 0 {
 			for _, value := range data.Thinking.Values {
@@ -107,6 +131,7 @@ func modelReasoning(ctx context.Context, c Config) (reasoningCapabilities, error
 			Supported bool `json:"supported"`
 		}
 		var data struct {
+			contextMetadata
 			// Optional extension used by compatible endpoints. Standard OpenAI
 			// model metadata currently does not advertise reasoning levels.
 			Efforts      []string `json:"supported_reasoning_efforts"`
@@ -121,6 +146,7 @@ func modelReasoning(ctx context.Context, c Config) (reasoningCapabilities, error
 		if err := jsonRequest(ctx, c, http.MethodGet, path, nil, &data); err != nil {
 			return info, err
 		}
+		info.context = data.contextMetadata.limits()
 		if c.Provider == "anthropic" {
 			if caps := data.Capabilities; caps != nil && caps.Thinking != nil {
 				info.Known = true

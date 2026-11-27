@@ -43,9 +43,13 @@ test('catalog is live, vendor-qualified and authenticated without inference', as
     http.get(bridge.url + '/models', {headers: {Host: 'attacker.example', Authorization: 'Bearer ' + token}}, response => { response.resume(); resolve(response.statusCode); }).on('error', reject);
   });
   assert.equal(rejectedHost, 403);
-  assert.equal((await request('/models')).body.data[0].id, 'fixture/text-model');
+  assert.deepEqual((await request('/models')).body.data, [{
+    id: 'fixture/text-model', object: 'model', name: 'Fixture model', owned_by: 'fixture', max_input_tokens: 1000
+  }]);
   entries = [model({vendor: 'another'}), model()];
   assert.deepEqual((await request('/models')).body.data.map(m => m.id), ['another/text-model', 'fixture/text-model']);
+  entries = [undefined, 0, -1, 12.5, Infinity, '1000'].map((maxInputTokens, id) => model({id: String(id), maxInputTokens}));
+  assert.ok((await request('/models')).body.data.every(entry => !Object.hasOwn(entry, 'max_input_tokens')));
   entries = [];
   assert.deepEqual((await request('/models')).body.data, []);
   assert.ok(modelID(model({id: 'x'.repeat(300)})).length <= 200);

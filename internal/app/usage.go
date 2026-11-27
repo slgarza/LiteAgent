@@ -20,14 +20,15 @@ type TokenUsage struct {
 }
 
 type RunMetrics struct {
-	Requests         int        `json:"requests"`
-	UsageReports     int        `json:"usage_reports"`
-	EstimatedInputs  int        `json:"estimated_inputs,omitempty"`
-	EstimatedOutputs int        `json:"estimated_outputs,omitempty"`
-	Totals           TokenUsage `json:"totals"`
-	LastUsage        TokenUsage `json:"last_usage"`
-	ModelTimeMS      int64      `json:"model_time_ms"`
-	LastRequestAt    string     `json:"last_request_at,omitempty"`
+	Requests         int                  `json:"requests"`
+	UsageReports     int                  `json:"usage_reports"`
+	EstimatedInputs  int                  `json:"estimated_inputs,omitempty"`
+	EstimatedOutputs int                  `json:"estimated_outputs,omitempty"`
+	Totals           TokenUsage           `json:"totals"`
+	LastUsage        TokenUsage           `json:"last_usage"`
+	ModelTimeMS      int64                `json:"model_time_ms"`
+	LastRequestAt    string               `json:"last_request_at,omitempty"`
+	LastContext      *modelRequestContext `json:"last_context,omitempty"`
 }
 
 func tokenSum(a, b *int64) *int64 {
@@ -131,7 +132,7 @@ func captureUsage(ctx context.Context, provider string, data []byte) {
 	}
 }
 
-func (s *Store) modelRequestStarted(id string) error {
+func (s *Store) modelRequestStarted(id string, projection modelRequestContext) error {
 	return s.Update(func(st *State) error {
 		for i := range st.Runs {
 			if st.Runs[i].ID == id {
@@ -142,6 +143,8 @@ func (s *Store) modelRequestStarted(id string) error {
 				r.Metrics.Requests++
 				r.Metrics.LastRequestAt = now()
 				r.Metrics.LastUsage = TokenUsage{}
+				r.Metrics.LastContext = &projection
+				r.ContextLimit = projection.Capacity
 				return nil
 			}
 		}

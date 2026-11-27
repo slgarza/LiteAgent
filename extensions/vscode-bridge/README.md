@@ -4,8 +4,9 @@ Use language models exposed by VS Code as a provider for LiteAgent. The extensio
 
 This is an independent LiteAgent extension. It is not endorsed by Microsoft, GitHub or any model provider.
 
-The current package version is **0.1.2**. To upgrade, stop the bridge, install the new VSIX, run **Developer: Reload Window**, then start the bridge again. The existing token remains valid.
+The current package version is **0.1.3**. To upgrade, stop the bridge, install the new VSIX, run **Developer: Reload Window**, then start the bridge again. The existing token remains valid.
 
+Version 0.1.3 reports each model's available input limit during discovery so LiteAgent can fit the conversation to that limit.
 Version 0.1.1 fixes the `unsupported response part` 502 when a model emits thinking/data alongside its normal text or tool calls.
 
 ## Install and connect

@@ -9,6 +9,7 @@ go run ./cmd/liteagent serve --no-open --port 8797 --data /tmp/liteagent-dev
 go test -race ./...
 go vet ./...
 node --check web/app.js
+node --check web/markdown.js
 node --check web/manage.js
 node --check web/skills.js
 node --check web/notifications.js
@@ -31,9 +32,13 @@ go test ./internal/app \
 
 `history_test.go` checks action recovery after provider failure and restart, chat/reset isolation, paginated Unicode history, bounded summaries, compaction references, separate error budgets and balanced skipped calls at the action limit.
 
+`context_window_test.go` exercises provider metadata, bounded request projection, the order of trimming, tool/reasoning pairing and the last request's reported context through a synthetic provider.
+
 `status_test.go` covers opt-in skill preloading, usage parsing across all adapters, missing/zero/invalid metrics, incomplete responses, persistence and rollback, active-request status, chat isolation and credential redaction. Usage field definitions follow the [Ollama API](https://docs.ollama.com/api/usage), [OpenAI Chat API](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create), [Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create) and [Claude cache accounting](https://platform.claude.com/docs/en/build-with-claude/prompt-caching).
 
 `TestWorkspaceUI` covers detailed status with synthetic token/cache data at desktop and mobile sizes, VS Code estimates per reply and chat, stale connection errors, action/failure settings, browser-local thinking visibility across reloads without configuration changes, queueing while busy, editing/removing follow-ups, pending Steer state, queue deletion and mobile queue layouts, model-supplied Thinking notes, preserved panel expansion, safe text rendering, metadata-based reasoning choices and unknown-capability fallback, composer controls, model discovery, missing/empty Ollama setup, automatic discovery of newly installed models, settings, notifications, schedules, chat deletion, Quit and responsive layouts. Its screenshots use fake conversations and providers. Stubbed permissions and audio devices let the test verify notification behavior and audio scheduling. Lifecycle tests check shutdown authorization, cancellation, socket/storage-lock release and desktop instance discovery.
+
+`TestWorkspaceUI` also exercises the native Markdown renderer using a synthetic model reply. It checks common formatting, literal HTML and code, HTTP(S) link handling and the removed renderer globals.
 
 Inspect each screenshot before copying selected images into `docs/screenshots/`. Never publish live-user captures. Record fixture provenance in the screenshot index.
 
