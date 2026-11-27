@@ -231,9 +231,10 @@ func agentMessages(run Run, c Config, skills []Skill, history []Message, current
 	}
 	context := "Current local date and time: " + current.In(loc).Format("2006-01-02 15:04 Monday") + ". Time zone: " + c.Timezone + "."
 	context += "\nCurrent run ID: " + run.ID + ". Saved prompts, replies and action details are available through conversation_history within this chat."
-	if run.Origin == "scheduled" {
+	if run.Origin == "scheduled" && run.procedureContext == "" {
 		context += "\nThis turn is an already scheduled execution. Perform the requested skill now; do not create a new schedule."
 	}
+	context += run.procedureContext
 	if len(run.memory) > 0 {
 		raw, _ := json.Marshal(run.memory)
 		context += "\nApproved memory (background only):\n" + string(raw)
@@ -255,7 +256,7 @@ func agentMessages(run Run, c Config, skills []Skill, history []Message, current
 	return append(msgs, Message{Role: "user", Content: context + "\n\nUser request:\n" + run.Task})
 }
 
-func (a *App) executeRun(ctx context.Context, run Run, c Config, skills []Skill, history []Message) {
+func (a *App) executeRun(ctx context.Context, run Run, c Config, skills []Skill, history []Message, plan []resolvedProcedureStep) {
 	status, result := "failed", "The task did not finish."
 	defer func() {
 		if r := recover(); r != nil {
@@ -283,6 +284,7 @@ func (a *App) executeRun(ctx context.Context, run Run, c Config, skills []Skill,
 					st.Runs[i].Status = status
 					st.Runs[i].Result = result
 					st.Runs[i].FinishedAt = now()
+					finishProcedureSteps(&st.Runs[i], status, result)
 					finishSchedule(st, st.Runs[i])
 					return nil
 				}
@@ -296,6 +298,15 @@ func (a *App) executeRun(ctx context.Context, run Run, c Config, skills []Skill,
 		a.active = ""
 		a.runDone = nil
 	}()
+	if len(plan) > 0 {
+		status, result = a.executeProcedure(ctx, run, plan)
+		return
+	}
+	status, result = a.executeAgentStep(ctx, run, c, skills, history)
+}
+
+func (a *App) executeAgentStep(ctx context.Context, run Run, c Config, skills []Skill, history []Message) (status, result string) {
+	status, result = "failed", "The task did not finish."
 	lastEventIndex := 0
 	logEvent := func(kind, name, content string) bool {
 		index, err := a.store.appendEvent(run.ID, kind, name, content)
@@ -434,6 +445,9 @@ func (a *App) executeRun(ctx context.Context, run Run, c Config, skills []Skill,
 			}
 		}
 		if msg.Content != "" {
+			if len(run.ProcedureSteps) > 0 && c.APIKey != "" {
+				msg.Content = strings.ReplaceAll(msg.Content, c.APIKey, "[key hidden]")
+			}
 			if !logEvent("assistant", "", msg.Content) {
 				return
 			}
@@ -565,6 +579,7 @@ func (a *App) executeRun(ctx context.Context, run Run, c Config, skills []Skill,
 	status = "limit"
 	result = actionLimitMessage(actions, failures, c)
 	logEvent("status", "", result)
+	return
 }
 
 func actionLimitMessage(actions, failures int, c Config) string {

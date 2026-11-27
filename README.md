@@ -1,6 +1,6 @@
 # LiteAgent
 
-A local assistant with a web chat, browser automation, text and Office file tools, saved procedures and scheduled reminders. One Go executable serves the interface and runs the agent.
+A local assistant with a web chat, browser automation, text and Office file tools, reusable skills, multi-step procedures and reminders. One Go executable serves the interface and runs the agent.
 
 ![LiteAgent chat with model and reasoning beside the composer](docs/screenshots/chat-desktop.png)
 
@@ -17,7 +17,8 @@ A local assistant with a web chat, browser automation, text and Office file tool
 - Chrome automation and local text-file inspection, creation and editing.
 - Reading and editing existing Excel, Word and PowerPoint documents, without an Office runtime.
 - Agent Skills packages imported from ZIP, folders or public GitHub, with editable resources and OpenClaw/Hermes metadata preservation.
-- Saved procedures used on request, cron jobs, reminders and notification sounds.
+- Ordered procedures with skills, custom instructions and model selection by step. Run them manually or on a schedule.
+- Reminders and notification sounds.
 - Detailed session status with provider-reported tokens, VS Code estimates, cache, context, execution and queue information.
 - Settings for connections, timeouts, notifications, schedules, skills and MCP servers.
 - Persistent local conversations with retrievable prompts, replies and action records, including after failed replies.
@@ -136,7 +137,7 @@ Both open the chat at **http://127.0.0.1:8787**. On Windows, the production exec
 
 | Model and reasoning | Schedules in Settings |
 | --- | --- |
-| ![Model and reasoning menu](docs/screenshots/model-menu.png) | ![Crons and reminders](docs/screenshots/schedules.png) |
+| ![Model and reasoning menu](docs/screenshots/model-menu.png) | ![Procedures and reminders](docs/screenshots/schedules.png) |
 
 [More screenshots](docs/screenshots/README.md) · [User guide](docs/USAGE.md) · [Filesystem tools](docs/FILESYSTEM.md)
 

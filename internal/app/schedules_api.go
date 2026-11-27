@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 )
@@ -38,35 +39,7 @@ func (a *App) createSchedule(s Schedule) (Schedule, error) {
 		return old, err
 	}
 	s.ID = newID()
-	s.Title = strings.TrimSpace(s.Title)
-	s.Task = strings.TrimSpace(s.Task)
-	if s.Title == "" || len(s.Title) > 1000 || len(s.Task) > 12000 {
-		return s, errors.New("provide a title up to 1000 characters and a task up to 12000 characters")
-	}
-	if s.Kind != "reminder" && s.Kind != "skill" && s.Kind != "task" {
-		return s, errors.New("kind must be reminder, skill or task")
-	}
-	if s.Kind == "task" && s.Task == "" {
-		return s, errors.New("a scheduled task needs instructions")
-	}
-	if s.Kind != "skill" {
-		s.SkillID = ""
-	}
-	if s.Timezone == "" {
-		s.Timezone = a.store.Snapshot().Config.Timezone
-	}
-	if s.Repeat != "cron" {
-		s.Cron = ""
-	}
-	if s.Repeat != "once" {
-		s.Date = ""
-	}
-	next, err := nextOccurrence(s, time.Now())
-	if err != nil {
-		return s, err
-	}
-	s.NextRun = next.Format(time.RFC3339)
-	err = a.store.Update(func(st *State) error {
+	err := a.store.Update(func(st *State) error {
 		if old, found, err := duplicate(*st); found || err != nil {
 			if found {
 				s = old
@@ -75,6 +48,9 @@ func (a *App) createSchedule(s Schedule) (Schedule, error) {
 		}
 		if len(st.Schedules) >= 100 {
 			return errors.New("schedule limit reached")
+		}
+		if err := validateSchedule(&s, st, nil); err != nil {
+			return err
 		}
 		if s.ChatID == "" {
 			s.ChatID = newID()
@@ -90,20 +66,8 @@ func (a *App) createSchedule(s Schedule) (Schedule, error) {
 		if !found {
 			return errors.New("conversation not found")
 		}
-		if s.Kind == "skill" {
-			found = false
-			for _, skill := range st.Skills {
-				if skill.ID == s.SkillID && !skill.Disabled {
-					found = true
-					break
-				}
-			}
-			if !found {
-				return errors.New("install or identify the skill before scheduling it")
-			}
-		}
 		for _, e := range st.Schedules {
-			if e.Enabled && e.ChatID == s.ChatID && e.Kind == s.Kind && e.Title == s.Title && e.Task == s.Task && e.Time == s.Time && e.Repeat == s.Repeat && e.Cron == s.Cron && e.Date == s.Date && e.Timezone == s.Timezone && e.SkillID == s.SkillID {
+			if sameSchedule(e, s) {
 				return errors.New("this schedule already exists")
 			}
 		}
@@ -111,6 +75,129 @@ func (a *App) createSchedule(s Schedule) (Schedule, error) {
 		return nil
 	})
 	return s, err
+}
+
+func sameTiming(a, b Schedule) bool {
+	return a.Repeat == b.Repeat && a.Timezone == b.Timezone && a.Time == b.Time && a.Cron == b.Cron && a.Date == b.Date
+}
+
+func sameSchedule(a, b Schedule) bool {
+	return a.Enabled && a.ChatID == b.ChatID && a.Kind == b.Kind && a.Title == b.Title &&
+		a.Task == b.Task && a.SkillID == b.SkillID && sameTiming(a, b) && slices.Equal(a.Steps, b.Steps)
+}
+
+func validateSchedule(s *Schedule, st *State, previous *Schedule) error {
+	s.Title, s.Task = strings.TrimSpace(s.Title), strings.TrimSpace(s.Task)
+	if s.Title == "" || len(s.Title) > 1000 || len(s.Task) > 12000 {
+		return errors.New("provide a title up to 1000 characters and a task up to 12000 characters")
+	}
+	switch s.Kind {
+	case "reminder":
+	case "skill":
+		if _, err := selectedSkills(*st, []string{s.SkillID}); err != nil {
+			return errors.New("install or enable the skill before scheduling it")
+		}
+	case "task":
+		if s.Task == "" {
+			return errors.New("a scheduled task needs instructions")
+		}
+	case "procedure":
+		s.Steps = slices.Clone(s.Steps)
+		normalizeProcedureSteps(s.Steps)
+		if _, err := resolveProcedure(st, s.Steps); err != nil {
+			return err
+		}
+	default:
+		return errors.New("kind must be reminder, skill, task or procedure")
+	}
+	if s.Kind != "skill" {
+		s.SkillID = ""
+	}
+	if s.Kind != "procedure" {
+		if len(s.Steps) > 0 {
+			return errors.New("only a procedure accepts steps")
+		}
+		s.Steps = nil
+	} else {
+		s.Task = ""
+	}
+	if s.Timezone == "" {
+		s.Timezone = st.Config.Timezone
+	}
+	if s.Repeat != "cron" {
+		s.Cron = ""
+	}
+	if s.Repeat != "once" {
+		s.Date = ""
+	}
+	if s.Repeat == "manual" {
+		s.Time = ""
+	}
+	if previous != nil && sameTiming(*s, *previous) {
+		s.NextRun = previous.NextRun
+		return nil
+	}
+	return setScheduleNext(s)
+}
+
+func setScheduleNext(s *Schedule) error {
+	next, err := nextOccurrence(*s, time.Now())
+	if err != nil {
+		return err
+	}
+	s.NextRun = ""
+	if !next.IsZero() {
+		s.NextRun = next.Format(time.RFC3339)
+	}
+	return nil
+}
+
+type scheduleDefinition struct {
+	RequestID string          `json:"request_id,omitempty"`
+	ChatID    string          `json:"chat_id"`
+	Title     string          `json:"title"`
+	Kind      string          `json:"kind"`
+	Time      string          `json:"time"`
+	Date      string          `json:"date"`
+	Repeat    string          `json:"repeat"`
+	Cron      string          `json:"cron"`
+	Timezone  string          `json:"timezone"`
+	SkillID   string          `json:"skill_id"`
+	Task      string          `json:"task"`
+	Steps     []ProcedureStep `json:"steps"`
+}
+
+func (d scheduleDefinition) apply(s *Schedule) {
+	s.Title, s.Kind, s.SkillID, s.Task, s.Steps = d.Title, d.Kind, d.SkillID, d.Task, d.Steps
+	s.Time, s.Date, s.Repeat, s.Cron, s.Timezone = d.Time, d.Date, d.Repeat, d.Cron, d.Timezone
+}
+
+func (a *App) replaceSchedule(id string, definition scheduleDefinition) (Schedule, error) {
+	var updated Schedule
+	err := a.store.Update(func(st *State) error {
+		for i, current := range st.Schedules {
+			if current.ID != id {
+				continue
+			}
+			if current.LastStatus == "running" {
+				return errors.New("wait for the execution to finish before editing")
+			}
+			updated = current
+			definition.apply(&updated)
+			if err := validateSchedule(&updated, st, &current); err != nil {
+				return err
+			}
+			for j, existing := range st.Schedules {
+				if i != j && updated.Enabled && sameSchedule(existing, updated) {
+					return errors.New("this schedule already exists")
+				}
+			}
+			st.Schedules[i] = updated
+			return nil
+		}
+		return errors.New("schedule not found")
+	})
+	return updated, err
 }
 
 func (a *App) updateSchedule(id, action string) error {
@@ -129,26 +216,13 @@ func (a *App) updateSchedule(id, action string) error {
 			case "pause":
 				s.Enabled = false
 			case "resume":
-				if s.Kind == "skill" {
-					enabled := false
-					for _, skill := range st.Skills {
-						if skill.ID == s.SkillID && !skill.Disabled {
-							enabled = true
-						}
-					}
-					if !enabled {
-						return errors.New("enable the skill before resuming its schedule")
-					}
-				}
 				if s.LastStatus == "running" {
 					return errors.New("wait for the scheduled execution to finish")
 				}
-				next, err := nextOccurrence(*s, time.Now())
-				if err != nil {
+				if err := validateSchedule(s, st, nil); err != nil {
 					return err
 				}
 				s.Enabled = true
-				s.NextRun = next.Format(time.RFC3339)
 				s.LastError = ""
 			default:
 				return errors.New("action must be pause, resume or delete")
@@ -184,24 +258,14 @@ func (a *App) schedulesAPI(w http.ResponseWriter, r *http.Request) {
 	defer a.runMu.Unlock()
 	if r.Method == "POST" && r.PathValue("id") == "" {
 		// Accept definition fields only; execution metadata is owned by the scheduler.
-		var input struct {
-			RequestID string `json:"request_id,omitempty"`
-			ChatID    string `json:"chat_id"`
-			Title     string `json:"title"`
-			Kind      string `json:"kind"`
-			Time      string `json:"time"`
-			Date      string `json:"date"`
-			Repeat    string `json:"repeat"`
-			Cron      string `json:"cron"`
-			Timezone  string `json:"timezone"`
-			SkillID   string `json:"skill_id"`
-			Task      string `json:"task"`
-		}
+		var input scheduleDefinition
 		if err := decode(w, r, &input); err != nil {
 			fail(w, 400, err)
 			return
 		}
-		s, err := a.createSchedule(Schedule{RequestID: input.RequestID, ChatID: input.ChatID, Title: input.Title, Kind: input.Kind, Time: input.Time, Date: input.Date, Repeat: input.Repeat, Cron: input.Cron, Timezone: input.Timezone, SkillID: input.SkillID, Task: input.Task, Enabled: true})
+		s := Schedule{RequestID: input.RequestID, ChatID: input.ChatID, Enabled: true}
+		input.apply(&s)
+		s, err := a.createSchedule(s)
 		if err != nil {
 			fail(w, 400, err)
 			return
@@ -210,13 +274,27 @@ func (a *App) schedulesAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		Action string `json:"action"`
+		Action   string              `json:"action"`
+		Schedule *scheduleDefinition `json:"schedule,omitempty"`
 	}
 	if err := decode(w, r, &input); err != nil {
 		fail(w, 400, err)
 		return
 	}
 	id := r.PathValue("id")
+	if input.Action == "update" {
+		if input.Schedule == nil {
+			fail(w, 400, errors.New("provide the updated schedule definition"))
+			return
+		}
+		s, err := a.replaceSchedule(id, *input.Schedule)
+		if err != nil {
+			fail(w, 400, err)
+			return
+		}
+		sendJSON(w, 200, s)
+		return
+	}
 	if input.Action == "run" {
 		for _, s := range a.store.Snapshot().Schedules {
 			if s.ID == id {

@@ -19,7 +19,7 @@ function openCommandUI(command) {
   if (command === '/skills') { showSettings('skills'); return true; }
   if (command === '/notifications') { showSettings('notifications'); return true; }
   if (command === '/models' || command === '/onboard') { showSettings('connections'); return true; }
-  if (['/cron', '/crons', '/schedules'].includes(command)) { $('show-schedules').click(); return true; }
+  if (['/procedures', '/cron', '/crons', '/schedules'].includes(command)) { $('show-schedules').click(); return true; }
   if (command === '/status') { $('status-content').replaceChildren(el('p', 'Loading status…', 'muted')); $('status-dialog').showModal(); renderStatus(); return true; }
   return false;
 }

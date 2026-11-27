@@ -71,7 +71,19 @@ Each model request starts with the configured recent-turn window and the existin
 
 `Store.Update` serializes mutations and writes a complete replacement state file. Failed mutation/save restores prior in-memory state. Startup marks unfinished runs interrupted and pauses affected jobs. An OS file lock prevents two services from using the same data directory.
 
-The scheduler checks every five seconds. An occurrence and its run are claimed in one transaction. Agent jobs wait while another operation is active; reminders can be recorded immediately. Missed occurrences run once on return. Failed/interrupted jobs pause instead of automatically retrying actions.
+The scheduler checks every five seconds. An occurrence and its run are claimed in one transaction. Agent jobs wait while another operation is active and reminders can be recorded immediately. Missed occurrences run once on return. Failed or interrupted jobs pause for review.
+
+A multi-step procedure owns one execution slot from the first step through cleanup. LiteAgent resolves skill revisions and model configurations at launch and records each step's status and result. Each step uses the existing model and tool loop with its task and skill. It receives up to 4,000 characters from the preceding step as reference data. The run timeout applies to the whole procedure and action budgets apply to each step. A failed or stopped step ends the sequence.
+
+### Supporting concurrent chats
+
+The single active slot currently owns the run ID, cancellation and steering for the whole workspace. To add concurrency, replace it with an active-run registry under `runMu` and enforce one live run per chat. A global worker cap controls admission. Start by validating a two-slot configuration with the same pool able to admit more. Stop, Steer, delete, timeouts and queue transitions need to target a specific run. The scheduler can claim an available slot for an entire procedure.
+
+Store transactions and filesystem hash checks can serve multiple workers. MCP clients already have a per-run lifecycle. Chrome shares a profile, tabs and observation IDs. Hold an exclusive, cancellable browser lease from first browser use through each run's cleanup to prevent one chat from invalidating another's page state. Separate browser profiles can support parallel browser operations later.
+
+Capture the connection, model and generation settings per run. With Ollama, `OLLAMA_NUM_PARALLEL` controls how many requests a model can process at once. Loading several distinct models depends on `OLLAMA_MAX_LOADED_MODELS` and available RAM or VRAM. Cloud and VS Code models can share rate limits even when their model IDs differ. [Ollama concurrency](https://docs.ollama.com/faq#how-does-ollama-handle-concurrent-requests) · [OpenAI limits](https://developers.openai.com/api/docs/guides/rate-limits) · [VS Code language models](https://code.visualstudio.com/api/extension-guides/ai/language-model#rate-limiting)
+
+Verify that two synthetic model requests can remain in flight together and that a third waits at capacity. Test FIFO ordering within a chat, scoped cancellation and deletion, restart recovery, and Chrome lease handoff when a worker times out.
 
 ## Interface
 

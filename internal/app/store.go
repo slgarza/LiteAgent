@@ -93,27 +93,29 @@ type Event struct {
 }
 
 type Run struct {
-	skillCatalog []Skill
-	memory       []string
-	Provider     string      `json:"provider,omitempty"`
-	ContextLimit int         `json:"context_limit,omitempty"`
-	Metrics      *RunMetrics `json:"metrics,omitempty"`
-	RequestID    string      `json:"request_id,omitempty"`
-	RequestHash  string      `json:"request_hash,omitempty"`
-	ScheduleID   string      `json:"schedule_id,omitempty"`
-	ScheduledFor string      `json:"scheduled_for,omitempty"`
-	Reasoning    string      `json:"reasoning,omitempty"`
-	ID           string      `json:"id"`
-	ChatID       string      `json:"chat_id"`
-	Origin       string      `json:"origin"`
-	Task         string      `json:"task"`
-	Status       string      `json:"status"`
-	CreatedAt    string      `json:"created_at"`
-	FinishedAt   string      `json:"finished_at,omitempty"`
-	Model        string      `json:"model"`
-	SkillIDs     []string    `json:"skill_ids"`
-	Events       []Event     `json:"events"`
-	Result       string      `json:"result,omitempty"`
+	skillCatalog     []Skill
+	memory           []string
+	procedureContext string
+	ProcedureSteps   []ProcedureStepResult `json:"procedure_steps,omitempty"`
+	Provider         string                `json:"provider,omitempty"`
+	ContextLimit     int                   `json:"context_limit,omitempty"`
+	Metrics          *RunMetrics           `json:"metrics,omitempty"`
+	RequestID        string                `json:"request_id,omitempty"`
+	RequestHash      string                `json:"request_hash,omitempty"`
+	ScheduleID       string                `json:"schedule_id,omitempty"`
+	ScheduledFor     string                `json:"scheduled_for,omitempty"`
+	Reasoning        string                `json:"reasoning,omitempty"`
+	ID               string                `json:"id"`
+	ChatID           string                `json:"chat_id"`
+	Origin           string                `json:"origin"`
+	Task             string                `json:"task"`
+	Status           string                `json:"status"`
+	CreatedAt        string                `json:"created_at"`
+	FinishedAt       string                `json:"finished_at,omitempty"`
+	Model            string                `json:"model"`
+	SkillIDs         []string              `json:"skill_ids"`
+	Events           []Event               `json:"events"`
+	Result           string                `json:"result,omitempty"`
 }
 
 type Chat struct {
@@ -188,6 +190,7 @@ func openStore(dir string) (*Store, error) {
 			s.state.Runs[i].Status = "interrupted"
 			s.state.Runs[i].FinishedAt = now()
 			s.state.Runs[i].Result = "The application closed before this task finished."
+			finishProcedureSteps(&s.state.Runs[i], "interrupted", s.state.Runs[i].Result)
 			finishSchedule(&s.state, s.state.Runs[i])
 		}
 	}

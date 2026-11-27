@@ -161,6 +161,11 @@ func (a *App) connectionsAPI(w http.ResponseWriter, r *http.Request) {
 			if st.Config.ConnectionID == id {
 				return errors.New("activate another connection before removing this one")
 			}
+			for _, s := range st.Schedules {
+				if s.usesConnection(id) {
+					return errors.New("update the procedures using this connection before removing it")
+				}
+			}
 			for i, p := range st.Connections {
 				if p.ID == id {
 					st.Connections = append(st.Connections[:i], st.Connections[i+1:]...)

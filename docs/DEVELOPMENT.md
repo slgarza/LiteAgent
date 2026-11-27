@@ -10,6 +10,7 @@ go test -race ./...
 go vet ./...
 node --check web/app.js
 node --check web/markdown.js
+node --check web/procedures.js
 node --check web/manage.js
 node --check web/skills.js
 node --check web/notifications.js
@@ -33,6 +34,8 @@ go test ./internal/app \
 `history_test.go` checks action recovery after provider failure and restart, chat/reset isolation, paginated Unicode history, bounded summaries, compaction references, separate error budgets and balanced skipped calls at the action limit.
 
 `context_window_test.go` exercises provider metadata, bounded request projection, the order of trimming, tool/reasoning pairing and the last request's reported context through a synthetic provider.
+
+`procedures_test.go` exercises ordered steps, inherited model overrides, skill snapshots, the previous result handoff, editing, cancellation and restart recovery with synthetic providers. `TestWorkspaceUI` covers the editor, reordering, model discovery and a complete procedure from **Run now** to the chat trace.
 
 `status_test.go` covers opt-in skill preloading, usage parsing across all adapters, missing/zero/invalid metrics, incomplete responses, persistence and rollback, active-request status, chat isolation and credential redaction. Usage field definitions follow the [Ollama API](https://docs.ollama.com/api/usage), [OpenAI Chat API](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create), [Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create) and [Claude cache accounting](https://platform.claude.com/docs/en/build-with-claude/prompt-caching).
 

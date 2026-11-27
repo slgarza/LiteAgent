@@ -246,7 +246,7 @@ func TestWorkspaceUI(t *testing.T) {
 		t.Fatal("UI-only commands were sent as messages")
 	}
 	script("document.getElementById('status-dialog').close();document.getElementById('show-schedules').click();document.getElementById('schedule-editor').open=true;document.getElementById('schedule-title').value='UI reminder';document.getElementById('schedule-kind').value='reminder';document.getElementById('schedule-kind').dispatchEvent(new Event('change'));document.getElementById('schedule-form').requestSubmit()")
-	await("document.getElementById('schedules-feedback').textContent==='Schedule created.'")
+	await("document.getElementById('schedules-feedback').textContent==='Procedure created.'")
 	if len(a.store.Snapshot().Schedules) != 1 {
 		t.Fatal("schedule form did not persist")
 	}
@@ -342,11 +342,11 @@ notificationAudio=null;document.querySelector('[data-settings-tab=notifications]
 		t.Fatal("muting sound did not persist or prevent playback")
 	}
 	script("[...document.querySelectorAll('#schedule-list button')].find(b=>b.textContent==='Pause').click()")
-	await("document.getElementById('schedule-summary').textContent.includes('0 active')")
+	await("document.getElementById('schedule-summary').textContent.includes('0 enabled')")
 	script("document.getElementById('schedule-filter').value='active';document.getElementById('schedule-filter').dispatchEvent(new Event('change'))")
-	await("document.getElementById('schedule-list').textContent.includes('No schedules match')")
+	await("document.getElementById('schedule-list').textContent.includes('No procedures match')")
 	script("document.getElementById('schedule-filter').value='paused';document.getElementById('schedule-filter').dispatchEvent(new Event('change'));[...document.querySelectorAll('#schedule-list button')].find(b=>b.textContent==='Resume').click()")
-	await("document.getElementById('schedule-summary').textContent.includes('1 active')")
+	await("document.getElementById('schedule-summary').textContent.includes('1 enabled')")
 	script("document.getElementById('schedule-filter').value='all';document.getElementById('schedule-filter').dispatchEvent(new Event('change'));document.querySelector('[data-settings-tab=notifications]').click();Notification.permission='denied';renderNotificationSettings();document.getElementById('test-notification').click()")
 	await("document.getElementById('notification-permission').textContent==='Blocked' && document.getElementById('enable-notifications').disabled")
 	if string(script("return testAlerts.length===2 && testSounds===0 && document.querySelectorAll('.notification-toast').length>0")) != "true" {
@@ -615,11 +615,63 @@ notificationAudio=null;document.querySelector('[data-settings-tab=notifications]
 	script("refresh()")
 	await("document.getElementById('composer-model').textContent==='Qwen3 · 0.6B' && !document.getElementById('model-select').disabled")
 	_, _ = browser.command(ctx, "POST", "/session/"+browser.session+"/window/rect", map[string]int{"width": 1440, "height": 1000})
-	script("document.getElementById('show-settings').click()")
-	script("document.querySelector('[data-settings-tab=schedules]').click()")
+	script("selectChat(null);openCommandUI('/procedures');document.getElementById('schedule-editor').open=true")
+	await("document.querySelector('#panel-schedules h3').textContent==='Procedures' && document.getElementById('schedule-repeat').value==='manual' && procedureRows().length===1")
+	script(fmt.Sprintf(`
+		const first = procedureRows()[0];
+		document.getElementById('schedule-title').value = 'Prepare weekly review';
+		stepField(first, 'skill_id').value = state.skills.find(skill => skill.name === 'UI procedure').id;
+		stepField(first, 'task').value = 'Check the figures from the weekly report.';
+		stepField(first, 'connection_id').value = %q;
+		stepField(first, 'connection_id').dispatchEvent(new Event('change'));
+		document.getElementById('add-procedure-step').click();
+		const second = procedureRows()[1];
+		stepField(second, 'task').value = 'Write a checklist from the reviewed figures.';
+		stepButton(second, 'up').click();
+	`, bridgeConnection.ID))
+	await("stepField(procedureRows()[0], 'task').value==='Write a checklist from the reviewed figures.'")
+	script("stepButton(procedureRows()[0], 'down').click();stepButton(procedureRows()[1], 'models').click()")
+	await("procedureRows()[1].querySelector('datalist option[value=\"fixture/tool\"]')")
+	script(`
+		stepField(procedureRows()[1], 'model').value = 'fixture/tool';
+		document.getElementById('add-procedure-step').click();
+		stepButton(procedureRows()[2], 'remove').click();
+		document.getElementById('schedule-repeat').value = 'daily';
+		scheduleFields();
+	`)
+	await("!document.getElementById('time-field').hidden && document.getElementById('schedule-time').required")
+	script("document.getElementById('schedule-repeat').value='manual';scheduleFields();document.getElementById('schedule-title').scrollIntoView({block:'start'})")
+	screenshot("procedures-builder-desktop.png")
+	_, _ = browser.command(ctx, "POST", "/session/"+browser.session+"/window/rect", map[string]int{"width": 390, "height": 844})
+	await("document.getElementById('settings-dialog').scrollWidth <= document.getElementById('settings-dialog').clientWidth")
+	script("procedureRows()[0].scrollIntoView({block:'start'})")
+	screenshot("procedures-builder-mobile.png")
+	_, _ = browser.command(ctx, "POST", "/session/"+browser.session+"/window/rect", map[string]int{"width": 1440, "height": 1000})
+	script("document.getElementById('schedule-form').requestSubmit()")
+	await("[...document.querySelectorAll('#schedule-list .schedule-card')].some(card=>card.textContent.includes('Prepare weekly review') && card.textContent.includes('2 steps') && card.textContent.includes('On demand'))")
+	script(`
+		window.procedureAction = (title, action) => {
+			const card = [...document.querySelectorAll('#schedule-list .schedule-card')].find(card => card.querySelector('strong').textContent === title);
+			return [...card.querySelectorAll('button')].find(button => button.textContent === action);
+		};
+		procedureAction('Prepare weekly review', 'Edit').click();
+	`)
+	await("procedureRows().length===2 && stepField(procedureRows()[1], 'model').value==='fixture/tool' && document.getElementById('save-schedule').textContent==='Save changes'")
+	script("document.getElementById('schedule-title').value='Weekly review';document.getElementById('schedule-form').requestSubmit()")
+	await("document.getElementById('schedules-feedback').textContent==='Procedure saved.' && [...document.querySelectorAll('#schedule-list strong')].some(title=>title.textContent==='Weekly review')")
 	screenshot("schedules-desktop.png")
 	screenshot("settings-desktop.png")
-	script("document.getElementById('settings-dialog').close();document.getElementById('help').click()")
+	script("procedureAction('Weekly review', 'Run now').click()")
+	await("!document.getElementById('settings-dialog').open && document.querySelector('.procedure-trace')?.textContent.includes('2 of 2 steps completed')")
+	await("document.querySelector('.procedure-trace')?.textContent.includes('fixture/tool')")
+	for _, procedure := range a.store.Snapshot().Schedules {
+		if procedure.Title == "Weekly review" {
+			if w := callAPI(t, a, "DELETE", "/api/chats/"+procedure.ChatID, nil, nil); w.Code != 200 {
+				t.Fatal(w.Body.String())
+			}
+		}
+	}
+	script("selectChat(null);document.getElementById('help').click()")
 	screenshot("commands-desktop.png")
 	_, _ = browser.command(ctx, "POST", "/session/"+browser.session+"/window/rect", map[string]int{"width": 390, "height": 844})
 	screenshot("commands-mobile.png")
@@ -761,5 +813,5 @@ notificationAudio=null;document.querySelector('[data-settings-tab=notifications]
 	default:
 		t.Fatal("Quit did not reach the server")
 	}
-	t.Log("Real Chrome: composer, skill packages/resources, settings, notifications, schedules, chat deletion, missing/empty/installed Ollama models, automatic discovery and Quit")
+	t.Log("Real Chrome: composer, skill packages/resources, settings, notifications, procedures, chat deletion, missing/empty/installed Ollama models, automatic discovery and Quit")
 }

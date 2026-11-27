@@ -18,13 +18,12 @@ let modelSource = '', availableModels = [], modelOptionsSignature = '';
 let modelsLoading = false, modelSaving = false, modelsRequest = 0;
 let modelsState = 'checking', lastModelsCheck = 0, serverStopping = false;
 let reasoningSource = '', reasoningInfo = null, reasoningLoading = false, reasoningRequest = 0;
-let pendingSubmission = null, pendingSchedule = null;
+let pendingSubmission = null;
 let queueSignature = '', queueEditing = null;
 const queueBusy = new Set();
 let settingsSource = null;
 let showThinking = true;
 try { showThinking = localStorage.getItem('liteagent.showThinking') !== 'false'; } catch {}
-let scheduleSignature = '';
 let commandIndex = 0, commandMatches = [];
 const generationFields = ['temperature', 'max_tokens', 'context_tokens', 'history_turns', 'timeout_sec', 'run_timeout_sec', 'max_steps', 'max_tool_failures', 'system_prompt'];
 
@@ -265,8 +264,8 @@ function renderHistory() {
     remove.addEventListener('click', async () => {
       if (deletingChatIDs.has(chat.id)) return;
       const active = state.active_chat_id === chat.id;
-      const question = active ? 'Stop this reply and delete its conversation, history and schedules? Files already saved and website actions are kept.'
-        : 'Delete this conversation, its history and its schedules? Any reply running in this conversation will be stopped.';
+      const question = active ? 'Stop this reply and delete its conversation, history and procedures? Files already saved and website actions are kept.'
+        : 'Delete this conversation, its history and its procedures? Any reply running in this conversation will be stopped.';
       if (!confirm(question)) return;
       deletingChatIDs.add(chat.id); renderHistory();
       feedback('chat-feedback', active ? 'Stopping the reply and deleting this conversation…' : 'Deleting conversation…');
@@ -410,6 +409,8 @@ function renderConversation() {
       const names = run.skill_ids.map(id => state.skills.find(skill => skill.id === id)?.name).filter(Boolean);
       if (names.length) assistant.append(el('p', 'Skills loaded: ' + names.join(', '), 'loaded-skills'));
     }
+    const procedure = renderProcedureTrace(run, existing);
+    if (procedure) assistant.append(procedure);
     const thinking = thinkingTrace(run);
     if (thinking) { thinking.open = !!thinkingWasOpen; assistant.append(thinking); }
     const activity = trace(run);
@@ -434,7 +435,11 @@ function renderConversation() {
       message.append(el('span', '↳ Steered', 'steered-label'), el('p', event.content));
       return message;
     });
-    if(run.origin==='reminder' || run.origin==='scheduled') { assistant.prepend(el('p',run.origin==='reminder'?'Reminder':'Scheduled skill','scheduled-label')); turn.append(...steers, assistant); } else turn.append(user, ...steers, assistant);
+    if (run.origin === 'reminder' || run.origin === 'scheduled') {
+      const label = procedure ? run.task : run.origin === 'reminder' ? 'Reminder' : run.skill_ids.length ? 'Scheduled skill' : 'Scheduled task';
+      assistant.prepend(el('p', label, 'scheduled-label'));
+      turn.append(...steers, assistant);
+    } else turn.append(user, ...steers, assistant);
     if (existing) existing.replaceWith(turn); else container.append(turn);
   }
   if (changed && (nearBottom || changedChat)) scroller.scrollTop = scroller.scrollHeight;
@@ -568,7 +573,7 @@ $('refresh-models').addEventListener('click', () => { loadModels(); loadReasonin
 $('onboard')?.addEventListener('click',()=>showSettings('connections'));
 $('message').addEventListener('input', () => { updateControls(); commandIndex = 0; renderCommands(); });
 async function poll() { await refresh(); setTimeout(poll, !serverStopping && state?.active ? 800 : 3000); }
-window.addEventListener('DOMContentLoaded', () => { initExtras(); initManagement(); initNotifications(); initSetup(); poll(); });
+window.addEventListener('DOMContentLoaded', () => { initExtras(); initManagement(); initNotifications(); initSetup(); initProcedures(); poll(); });
 
 const commands = [
   ['/help', 'All commands'], ['/new', 'New conversation'], ['/reset', 'Fresh context; keep history'],
@@ -576,7 +581,7 @@ const commands = [
   ['/config', 'Inspect and change settings'], ['/context', 'Inspect conversation context'],
   ['/memory', 'Review and manage memory for future chats'],
   ['/rename', 'Rename this chat'], ['/retry', 'Repeat the latest request'], ['/stop', 'Stop the current run'],
-  ['/cron', 'Create, preview and manage jobs'], ['/crons', 'List scheduled jobs'],
+  ['/procedures', 'Create and run procedures'], ['/cron', 'Manage scheduled procedures'],
   ['/skills', 'Skill library'], ['/skill', 'Use a skill by name or ID'], ['/models', 'List models'], ['/model', 'Switch model'],
   ['/chats', 'Saved conversations'], ['/resume', 'Resume by ID'], ['/onboard', 'Connect a provider'],
   ['/cancel', 'Cancel setup'], ['/notifications', 'Sounds and desktop alerts'],
@@ -697,58 +702,6 @@ function showSettings(tab = 'generation') {
   selectSettingsTab(tab); renderManagement();
   if (!$('settings-dialog').open) $('settings-dialog').showModal();
 }
-function scheduleFields() {
-  const kind = $('schedule-kind').value, repeat = $('schedule-repeat').value;
-  $('cron-field').hidden = repeat !== 'cron'; $('schedule-cron').required = repeat === 'cron';
-  $('time-field').hidden = repeat === 'cron'; $('schedule-time').required = repeat !== 'cron';
-  $('date-field').hidden = repeat !== 'once'; $('schedule-date').required = repeat === 'once';
-  $('skill-field').hidden = kind !== 'skill'; $('schedule-skill').required = kind === 'skill';
-  $('task-field').hidden = kind === 'reminder'; $('schedule-task').required = kind === 'task';
-}
-function prepareSchedules() {
-  if (!state) return;
-  if (!$('schedule-timezone').value) $('schedule-timezone').value = state.config.timezone;
-  const selected = $('schedule-skill').value;
-  $('schedule-skill').replaceChildren(...state.skills.filter(skill => !skill.disabled).map(skill => { const option = el('option', skill.name); option.value = skill.id; return option; }));
-  if (selected) $('schedule-skill').value = selected;
-  scheduleSignature = ''; scheduleFields(); renderSchedules();
-}
-function renderSchedules() {
-  if (!state || $('panel-schedules').hidden) return;
-  const filter = $('schedule-filter').value;
-  const signature = JSON.stringify([state.schedules, state.active, filter]);
-  if (signature === scheduleSignature) return;
-  scheduleSignature = signature;
-  const list = $('schedule-list'); list.replaceChildren();
-  const all = state.schedules || [], active = all.filter(s => s.enabled).length;
-  $('schedule-summary').textContent = `${all.length} total · ${active} active · ${all.length - active} inactive`;
-  const schedules = all.filter(s => filter === 'all' || filter === 'active' && s.enabled || filter === 'paused' && !s.enabled || filter === 'attention' && s.last_error);
-  if (!schedules.length) { list.append(el('p', all.length ? 'No schedules match this filter.' : 'No schedules yet. Ask LiteAgent for a reminder or create one below.', 'empty-state')); return; }
-  for (const schedule of schedules) {
-    const card = el('article', undefined, 'schedule-card');
-    card.append(el('strong', schedule.title));
-    const expression = schedule.repeat === 'cron' ? schedule.cron : [schedule.repeat, schedule.date, schedule.time].filter(Boolean).join(' ');
-    card.append(el('p', `${schedule.enabled ? 'Active' : 'Paused'} · ${schedule.kind} · ${expression} · ${schedule.timezone}`));
-    if (schedule.next_run && schedule.enabled) card.append(el('p', 'Next: ' + new Date(schedule.next_run).toLocaleString(undefined, {timeZone: schedule.timezone}) + ' (' + schedule.timezone + ')'));
-    if (schedule.last_status) card.append(el('p', 'Last run: ' + (statusNames[schedule.last_status] || schedule.last_status) + (schedule.last_run ? ' · ' + new Date(schedule.last_run).toLocaleString() : '')));
-    if (schedule.last_error) { const error = el('p', schedule.last_error, 'feedback'); error.classList.add('error'); card.append(error); }
-    const actions = el('div', undefined, 'schedule-actions');
-    for (const [action, label] of [[schedule.enabled ? 'pause' : 'resume', schedule.enabled ? 'Pause' : 'Resume'], ['run', 'Run now'], ['open', 'Open chat'], ['delete', 'Delete']]) {
-      const button = el('button', label, 'text-button'); button.type = 'button';
-      button.disabled = action === 'run' && !!state.active || ['resume', 'delete'].includes(action) && schedule.last_status === 'running';
-      button.addEventListener('click', async () => {
-        if (action === 'open') { $('settings-dialog').close(); selectChat(schedule.chat_id); return; }
-        if (action === 'delete' && !confirm('Delete schedule “' + schedule.title + '”? Execution history is kept.')) return;
-        await busy(button, 'Saving…', async () => {
-          try { await api('schedules/' + schedule.id, 'POST', {action}); feedback('schedules-feedback', action === 'run' ? 'Execution started. The next occurrence stays unchanged.' : 'Schedule updated.'); await refresh(); }
-          catch (error) { feedback('schedules-feedback', error.message, true); }
-        });
-      });
-      actions.append(button);
-    }
-    card.append(actions); list.append(card);
-  }
-}
 function initExtras() {
   for (const button of document.querySelectorAll('[data-close]')) button.addEventListener('click', () => $(button.dataset.close).close());
   $('open-about').addEventListener('click', () => $('about-dialog').showModal());
@@ -785,25 +738,6 @@ function initExtras() {
     await busy($('save-settings'), 'Saving…', async () => {
       try { await saveGeneration(settings, settingsSource); $('settings-dialog').close(); }
       catch (error) { feedback('settings-feedback', error.message, true); }
-    });
-  });
-  $('show-schedules').addEventListener('click', () => showSettings('schedules'));
-  $('schedule-filter').addEventListener('change', renderSchedules);
-  $('schedule-kind').addEventListener('change', scheduleFields); $('schedule-repeat').addEventListener('change', scheduleFields);
-  $('schedule-form').addEventListener('submit', async event => {
-    event.preventDefault();
-    const kind = $('schedule-kind').value, repeat = $('schedule-repeat').value;
-    const input = {chat_id: chatID || '', title: $('schedule-title').value, kind, repeat, timezone: $('schedule-timezone').value,
-      cron: repeat === 'cron' ? $('schedule-cron').value : '', time: repeat === 'cron' ? '' : $('schedule-time').value,
-      date: repeat === 'once' ? $('schedule-date').value : '', skill_id: kind === 'skill' ? $('schedule-skill').value : '',
-      task: kind !== 'reminder' ? $('schedule-task').value : ''};
-    await busy($('save-schedule'), 'Creating…', async () => {
-      try {
-        const fingerprint = JSON.stringify(input);
-        if (pendingSchedule?.fingerprint !== fingerprint) pendingSchedule = {fingerprint, id: crypto.randomUUID()};
-        await api('schedules', 'POST', {...input, request_id: pendingSchedule.id}); pendingSchedule = null; $('schedule-title').value = ''; $('schedule-task').value = ''; $('schedule-editor').open = false;
-        feedback('schedules-feedback', 'Schedule created.'); await refresh();
-      } catch (error) { feedback('schedules-feedback', error.message, true); }
     });
   });
 }

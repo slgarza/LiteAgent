@@ -20,26 +20,30 @@ type Schedule struct {
 	LastStatus     string `json:"last_status,omitempty"`
 	LastFinishedAt string `json:"last_finished_at,omitempty"`
 
-	ID        string `json:"id"`
-	ChatID    string `json:"chat_id"`
-	Title     string `json:"title"`
-	Kind      string `json:"kind"`
-	Time      string `json:"time"`
-	Date      string `json:"date,omitempty"`
-	Repeat    string `json:"repeat"`
-	Timezone  string `json:"timezone"`
-	SkillID   string `json:"skill_id,omitempty"`
-	Task      string `json:"task,omitempty"`
-	Enabled   bool   `json:"enabled"`
-	NextRun   string `json:"next_run"`
-	LastRun   string `json:"last_run,omitempty"`
-	LastError string `json:"last_error,omitempty"`
+	ID        string          `json:"id"`
+	ChatID    string          `json:"chat_id"`
+	Title     string          `json:"title"`
+	Kind      string          `json:"kind"`
+	Time      string          `json:"time"`
+	Date      string          `json:"date,omitempty"`
+	Repeat    string          `json:"repeat"`
+	Timezone  string          `json:"timezone"`
+	SkillID   string          `json:"skill_id,omitempty"`
+	Task      string          `json:"task,omitempty"`
+	Steps     []ProcedureStep `json:"steps,omitempty"`
+	Enabled   bool            `json:"enabled"`
+	NextRun   string          `json:"next_run"`
+	LastRun   string          `json:"last_run,omitempty"`
+	LastError string          `json:"last_error,omitempty"`
 }
 
 func nextOccurrence(s Schedule, after time.Time) (time.Time, error) {
 	loc, err := time.LoadLocation(s.Timezone)
 	if err != nil || s.Timezone == "" || s.Timezone == "Local" {
 		return time.Time{}, errors.New("invalid IANA time zone")
+	}
+	if s.Repeat == "manual" {
+		return time.Time{}, nil
 	}
 	if s.Repeat == "cron" {
 		if len(strings.Fields(s.Cron)) != 5 {
@@ -69,7 +73,7 @@ func nextOccurrence(s Schedule, after time.Time) (time.Time, error) {
 		}
 		year, month, day = date.Date()
 	} else if s.Repeat != "daily" {
-		return time.Time{}, errors.New("repeat must be daily, once or cron")
+		return time.Time{}, errors.New("repeat must be manual, daily, once or cron")
 	}
 	if s.Repeat == "daily" {
 		spec, _ := cron.ParseStandard(fmt.Sprintf("CRON_TZ=%s %d %d * * *", s.Timezone, clock.Minute(), clock.Hour()))
@@ -87,7 +91,7 @@ func nextOccurrence(s Schedule, after time.Time) (time.Time, error) {
 
 func scheduleSummary(schedules []Schedule) string {
 	if len(schedules) == 0 {
-		return "No reminders or scheduled skills yet."
+		return "No reminders or procedures yet."
 	}
 	lines := []string{}
 	for _, s := range schedules {
@@ -95,11 +99,26 @@ func scheduleSummary(schedules []Schedule) string {
 		if s.Enabled {
 			status = "active"
 		}
-		line := fmt.Sprintf("- **%s** (%s): %s at %s, %s. %s. ID: `%s`", s.Title, s.Kind, s.Repeat, s.Time, s.Timezone, status, s.ID)
+		timing := s.Repeat + " at " + s.Time + ", " + s.Timezone
+		switch s.Repeat {
+		case "manual":
+			timing = "on demand"
+		case "cron":
+			timing = "cron in " + s.Timezone
+		}
+		line := fmt.Sprintf("- **%s** (%s): %s. %s. ID: `%s`", s.Title, s.Kind, timing, status, s.ID)
+		if len(s.Steps) > 0 {
+			line += fmt.Sprintf(" Steps: %d.", len(s.Steps))
+		}
 		if s.Repeat == "cron" {
 			line += " Cron: `" + s.Cron + "`."
 		}
-		line += " Next: `" + s.NextRun + "`. Last status: " + s.LastStatus + "."
+		if s.NextRun != "" {
+			line += " Next: `" + s.NextRun + "`."
+		}
+		if s.LastStatus != "" {
+			line += " Last status: " + s.LastStatus + "."
+		}
 		if s.LastError != "" {
 			line += " Last error: " + s.LastError
 		}
@@ -133,7 +152,7 @@ func (a *App) processDue(current time.Time) {
 	// Oldest due occurrence first prevents a frequent job starving another one.
 	sort.SliceStable(schedules, func(i, j int) bool { return schedules[i].NextRun < schedules[j].NextRun })
 	for _, s := range schedules {
-		if !s.Enabled || a.deletingChats[s.ChatID] {
+		if !s.Enabled || s.Repeat == "manual" || a.deletingChats[s.ChatID] {
 			continue
 		}
 		due, err := time.Parse(time.RFC3339, s.NextRun)
@@ -173,6 +192,9 @@ func (a *App) launchSchedule(schedule Schedule, current time.Time, advance bool)
 	if a.deletingChats[schedule.ChatID] {
 		return Run{}, errors.New("this conversation is being deleted")
 	}
+	if advance && schedule.Repeat == "manual" {
+		return Run{}, errors.New("run an on-demand procedure manually")
+	}
 	occurrence := schedule.NextRun
 	if !advance {
 		occurrence = current.UTC().Format(time.RFC3339)
@@ -210,6 +232,12 @@ func (a *App) launchSchedule(schedule Schedule, current time.Time, advance bool)
 		manual.NextRun = occurrence
 		return a.recordScheduleReminder(manual, claim)
 	}
+	if schedule.Kind == "procedure" {
+		if len(schedule.Steps) == 0 {
+			return Run{}, errors.New("a procedure needs at least one step")
+		}
+		return a.beginExecution(ChatRequest{Task: schedule.Title, ChatID: schedule.ChatID, ScheduleID: schedule.ID, ScheduledFor: occurrence}, "scheduled", claim, schedule.Steps)
+	}
 	task := schedule.Task
 	if task == "" {
 		task = "Run the saved skill for: " + schedule.Title
@@ -242,6 +270,18 @@ func finishSchedule(st *State, run Run) {
 }
 
 func appToolDefinitions() []ToolDef {
+	steps := map[string]any{
+		"type": "array", "maxItems": maxProcedureSteps,
+		"items": map[string]any{
+			"type": "object", "additionalProperties": false,
+			"properties": map[string]any{
+				"skill_id":      stringProp("Installed skill ID for this step"),
+				"task":          stringProp("Custom instructions for this step"),
+				"connection_id": stringProp("Saved connection ID explicitly specified by the user. Omit to inherit it."),
+				"model":         stringProp("Model ID explicitly specified by the user. Omit to inherit it."),
+			},
+		},
+	}
 	return []ToolDef{
 		tool("browser_start", "Open the agent browser so the user can sign in manually.", nil),
 		tool("browser_close", "Close the agent browser. The profile and sign-in sessions are kept.", nil),
@@ -251,8 +291,8 @@ func appToolDefinitions() []ToolDef {
 		tool("skills_save", "Create or update a reusable plain-text skill when the user asks to remember, create or edit one. Include verification steps. No executable code or passwords.", map[string]any{"id": stringProp("Existing skill ID to update; omit to create"), "name": stringProp("Skill name"), "description": stringProp("When to use it"), "instructions": stringProp("Reusable steps and verification"), "expected_revision": stringProp("Required when updating: revision from the latest skill read")}, "name", "description", "instructions"),
 		tool("skills_install", "Install a plain-text Markdown skill from a direct HTTP/HTTPS URL explicitly supplied by the user. It stores instructions only, never executes downloaded code.", map[string]any{"name": stringProp("Skill name"), "description": stringProp("When to use it"), "url": stringProp("Direct URL of a text skill file")}, "name", "description", "url"),
 		tool("skills_remove", "Delete a saved skill only when the user requests its removal. Schedules using it must be removed first.", map[string]any{"id": stringProp("Skill ID")}, "id"),
-		tool("schedules_list", "List saved reminders and scheduled skill executions, including their status.", nil),
-		tool("schedules_create", "Create a reminder or scheduled skill run requested by the user. Clarify ambiguous times such as 'at 2' before calling. Supports once, daily, or five-field cron. The app must be running.", map[string]any{"title": stringProp("Reminder text or schedule title"), "kind": map[string]any{"type": "string", "enum": []string{"reminder", "skill", "task"}}, "time": stringProp("24-hour local HH:MM"), "repeat": map[string]any{"type": "string", "enum": []string{"daily", "once", "cron"}}, "cron": stringProp("Five-field expression for repeat cron, e.g. 0 14 * * 1-5"), "timezone": stringProp("IANA time zone; omit to use configured zone"), "date": stringProp("YYYY-MM-DD for one-time schedule"), "skill_id": stringProp("Required for kind skill; use an installed skill ID"), "task": stringProp("Complete instructions and parameter values for the scheduled skill")}, "title", "kind", "repeat"),
+		tool("schedules_list", "List saved procedures, reminders and scheduled runs, including their status.", nil),
+		tool("schedules_create", "Save a procedure, reminder or scheduled run requested by the user. Use ordered steps for a procedure. Each needs a skill ID, instructions or both. Clarify ambiguous times first. Manual means on demand.", map[string]any{"title": stringProp("Reminder text or procedure title"), "kind": map[string]any{"type": "string", "enum": []string{"reminder", "skill", "task", "procedure"}}, "time": stringProp("24-hour local HH:MM"), "repeat": map[string]any{"type": "string", "enum": []string{"manual", "daily", "once", "cron"}}, "cron": stringProp("Five-field expression for repeat cron, e.g. 0 14 * * 1-5"), "timezone": stringProp("IANA time zone; omit to use configured zone"), "date": stringProp("YYYY-MM-DD for one-time schedule"), "skill_id": stringProp("Required for kind skill; use an installed skill ID"), "task": stringProp("Complete instructions for a task or single skill"), "steps": steps}, "title", "kind", "repeat"),
 		tool("schedules_update", "Pause, resume or delete a schedule at the user's request.", map[string]any{"id": stringProp("Schedule ID"), "action": map[string]any{"type": "string", "enum": []string{"pause", "resume", "delete"}}}, "id", "action"),
 	}
 }
@@ -306,7 +346,7 @@ func (a *App) applicationTool(ctx context.Context, run Run, name string, args ma
 		defer a.store.skillsMu.Unlock()
 		err := a.store.Update(func(st *State) error {
 			for _, s := range st.Schedules {
-				if s.SkillID == str("id") {
+				if s.usesSkill(str("id")) {
 					return errors.New("remove schedules using this skill first")
 				}
 			}
@@ -322,8 +362,20 @@ func (a *App) applicationTool(ctx context.Context, run Run, name string, args ma
 	case "schedules_list":
 		return scheduleSummary(a.store.Snapshot().Schedules), true, nil
 	case "schedules_create":
-		s, err := a.createSchedule(Schedule{ChatID: run.ChatID, Title: str("title"), Kind: str("kind"), Time: str("time"), Date: str("date"), Repeat: str("repeat"), Cron: str("cron"), Timezone: str("timezone"), SkillID: str("skill_id"), Task: str("task"), Enabled: true})
-		return scheduleSummary([]Schedule{s}), true, err
+		var input scheduleDefinition
+		raw, _ := json.Marshal(args)
+		decoder := json.NewDecoder(strings.NewReader(string(raw)))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&input); err != nil {
+			return "", true, err
+		}
+		s := Schedule{ChatID: run.ChatID, Enabled: true}
+		input.apply(&s)
+		s, err := a.createSchedule(s)
+		if err != nil {
+			return "", true, err
+		}
+		return scheduleSummary([]Schedule{s}), true, nil
 	case "schedules_update":
 		err := a.updateSchedule(str("id"), str("action"))
 		return "Schedule updated.", true, err

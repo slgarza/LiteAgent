@@ -70,7 +70,7 @@ const commandHelp = `You can chat normally and ask me to use the browser, create
 - /status — runtime, session, usage, context, execution and queue
 - /skills — list installed skills
 - /skill NAME [TASK] — explicitly use a saved skill
-- /schedules — list reminders and scheduled skills
+- /procedures — list procedures and reminders
 - /stop — stop the current reply
 - /new — start a new conversation
 - /reset (or /clear) — reset context, keep saved messages and schedules
@@ -246,6 +246,11 @@ func (a *App) command(ctx context.Context, input ChatRequest) (Run, error) {
 		}
 	case "/cron":
 		return a.cronCommand(chatID, visible, argument)
+	case "/procedures":
+		if argument != "" {
+			return a.cronCommand(chatID, visible, argument)
+		}
+		reply = scheduleSummary(a.store.Snapshot().Schedules)
 	case "/help":
 		reply = commandHelp
 	case "/new":

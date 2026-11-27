@@ -21,7 +21,7 @@ function renderSkills() {
     const download = el('a', 'Export ZIP', 'text-button'); download.href = '/api/skills/' + encodeURIComponent(skill.id) + '/export'; download.download = ''; actions.append(download);
     cardAction(actions, skill.disabled ? 'Enable' : 'Disable', button => managedAction(button, 'skills-feedback', async () => {
       await api('skills/' + skill.id + '/toggle', 'POST', {disabled: !skill.disabled, expected_revision: skill.revision});
-      feedback('skills-feedback', skill.disabled ? 'Skill enabled. Resume schedules separately.' : 'Skill disabled and its schedules paused. Active work keeps its current revision.');
+      feedback('skills-feedback', skill.disabled ? 'Skill enabled. Resume linked procedures separately.' : 'Skill disabled. Linked procedures are paused.');
     }));
     cardAction(actions, 'Remove', button => {
       if (!confirm('Remove skill “' + skill.name + '”?')) return;

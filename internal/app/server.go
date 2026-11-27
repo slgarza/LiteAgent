@@ -436,6 +436,10 @@ func (a *App) startRun(w http.ResponseWriter, r *http.Request) {
 // Caller holds runMu. The optional claim is committed with the new run, so a
 // scheduled occurrence cannot be claimed without also recording its execution.
 func (a *App) beginRun(input ChatRequest, origin string, claim func(*State) error) (Run, error) {
+	return a.beginExecution(input, origin, claim, nil)
+}
+
+func (a *App) beginExecution(input ChatRequest, origin string, claim func(*State) error, steps []ProcedureStep) (Run, error) {
 	if err := a.available(); err != nil {
 		return Run{}, err
 	}
@@ -465,7 +469,16 @@ func (a *App) beginRun(input ChatRequest, origin string, claim func(*State) erro
 			return Run{}, errors.New("conversation not found")
 		}
 	}
-	if err := st.Config.Validate(); err != nil {
+	c := st.Config
+	var plan []resolvedProcedureStep
+	if steps != nil {
+		var err error
+		plan, err = resolveProcedure(&st, steps)
+		if err != nil {
+			return Run{}, err
+		}
+		c = plan[0].config
+	} else if err := c.Validate(); err != nil {
 		return Run{}, err
 	}
 	skills, err := selectedSkills(st, input.SkillIDs)
@@ -480,15 +493,18 @@ func (a *App) beginRun(input ChatRequest, origin string, claim func(*State) erro
 	if chatID == "" {
 		chatID = newID()
 	}
-	run := Run{ID: newID(), RequestID: a.requestID, RequestHash: a.requestHash, ScheduleID: input.ScheduleID, ScheduledFor: input.ScheduledFor, Reasoning: st.Config.reasoningMode(), ChatID: chatID, Origin: origin, Task: input.Task, Status: "running", CreatedAt: now(), Model: st.Config.Model, SkillIDs: ids, Events: []Event{}}
+	run := Run{ID: newID(), RequestID: a.requestID, RequestHash: a.requestHash, ScheduleID: input.ScheduleID, ScheduledFor: input.ScheduledFor, Reasoning: c.reasoningMode(), ChatID: chatID, Origin: origin, Task: input.Task, Status: "running", CreatedAt: now(), Model: c.Model, SkillIDs: ids, Events: []Event{}}
+	for _, step := range plan {
+		run.ProcedureSteps = append(run.ProcedureSteps, step.result)
+	}
 	run.skillCatalog = st.Skills
 	run.memory = interactiveMemory(st, origin)
 	if run.skillCatalog == nil {
 		run.skillCatalog = []Skill{}
 	}
-	run.Provider = st.Config.Provider
-	if st.Config.Provider == "ollama" {
-		run.ContextLimit = st.Config.contextTokens()
+	run.Provider = c.Provider
+	if c.Provider == "ollama" {
+		run.ContextLimit = c.contextTokens()
 	}
 	if input.QueueID != "" {
 		found := false
@@ -536,7 +552,9 @@ func (a *App) beginRun(input ChatRequest, origin string, claim func(*State) erro
 				}
 			}
 		}
-		s.Runs = append([]Run{run}, s.Runs...)
+		savedRun := run
+		savedRun.ProcedureSteps = slices.Clone(run.ProcedureSteps)
+		s.Runs = append([]Run{savedRun}, s.Runs...)
 		linkSchedule(s, run)
 		return nil
 	})
@@ -546,7 +564,7 @@ func (a *App) beginRun(input ChatRequest, origin string, claim func(*State) erro
 	ctx, cancel := context.WithTimeout(a.root, time.Duration(st.Config.runTimeout())*time.Second)
 	a.cancel = cancel
 	a.active = run.ID
-	a.acceptingSteer = true
+	a.acceptingSteer = len(plan) == 0
 	done := make(chan struct{})
 	a.runDone = done
 	a.wg.Add(1)
@@ -559,7 +577,7 @@ func (a *App) beginRun(input ChatRequest, origin string, claim func(*State) erro
 			defer a.runMu.Unlock()
 			a.launchQueued()
 		}()
-		a.executeRun(ctx, run, st.Config, skills, history)
+		a.executeRun(ctx, run, c, skills, history, plan)
 	}()
 	return run, nil
 }
@@ -741,7 +759,7 @@ func (a *App) deleteSkill(w http.ResponseWriter, r *http.Request) {
 	defer a.store.skillsMu.Unlock()
 	err := a.store.Update(func(st *State) error {
 		for _, schedule := range st.Schedules {
-			if schedule.SkillID == r.PathValue("id") {
+			if schedule.usesSkill(r.PathValue("id")) {
 				return errors.New("remove schedules using this skill first")
 			}
 		}

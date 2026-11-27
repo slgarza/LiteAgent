@@ -341,6 +341,24 @@ func TestCronCommandsAndAPI(t *testing.T) {
 	}
 }
 
+func TestProcedureCommands(t *testing.T) {
+	a := newTestApp(t)
+	run := postChat(t, a, "", `/procedures add {"title":"Review figures","kind":"procedure","repeat":"manual","steps":[{"task":"Check the totals"},{"task":"Summarize the results","model":"fixture"}]}`)
+	st := a.store.Snapshot()
+	if len(st.Schedules) != 1 || st.Schedules[0].ChatID != run.ChatID {
+		t.Fatal("procedure declaration was not saved to the conversation:", run.Result)
+	}
+	procedure := st.Schedules[0]
+	if len(procedure.Steps) != 2 || procedure.Steps[1].Task != "Summarize the results" || procedure.Steps[1].Model != "fixture" {
+		t.Fatalf("procedure steps were not saved in order: %+v", procedure.Steps)
+	}
+	for _, command := range []string{"/procedures", "/procedures list", "/schedules"} {
+		if got := postChat(t, a, run.ChatID, command).Result; !strings.Contains(got, procedure.ID) {
+			t.Errorf("%s did not list procedure: %s", command, got)
+		}
+	}
+}
+
 func TestDueJobsAreFairAndBusyJobsRemainDue(t *testing.T) {
 	a := newTestApp(t)
 	chat := postChat(t, a, "", "/new")

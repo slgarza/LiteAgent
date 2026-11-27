@@ -271,7 +271,25 @@ func workspaceStatus(st State, chatID, active string, canSteer, queueBlocked boo
 		if reasoning == "" {
 			reasoning = "not recorded"
 		}
-		execution = append(execution, StatusRow{"Reply ID", latest.ID}, StatusRow{"Reply state", latest.Status + " · " + latest.Origin + " · " + age(latest.CreatedAt, end)}, StatusRow{"Reply model", provider + " / " + latest.Model + " · reasoning " + reasoning}, StatusRow{"Actions", fmt.Sprintf("%d succeeded · %d failed · %d unknown", success, failed, unknown)}, StatusRow{"Latest event", last}, StatusRow{"Selected skills", fmt.Sprintf("%d for this reply", len(latest.SkillIDs))})
+		execution = append(execution, StatusRow{"Reply ID", latest.ID}, StatusRow{"Reply state", latest.Status + " · " + latest.Origin + " · " + age(latest.CreatedAt, end)}, StatusRow{"Reply model", provider + " / " + latest.Model + " · reasoning " + reasoning}, StatusRow{"Actions", fmt.Sprintf("%d succeeded · %d failed · %d unknown", success, failed, unknown)}, StatusRow{"Latest event", last})
+		if steps := latest.ProcedureSteps; len(steps) > 0 {
+			completed, currentStep := 0, 0
+			for i, step := range steps {
+				if step.Status == "completed" {
+					completed++
+				}
+				if step.Status == "running" {
+					currentStep = i + 1
+				}
+			}
+			progress := fmt.Sprintf("%d of %d steps completed", completed, len(steps))
+			if currentStep > 0 {
+				progress += fmt.Sprintf(" · running step %d", currentStep)
+			}
+			execution = append(execution, StatusRow{"Procedure progress", progress})
+		} else {
+			execution = append(execution, StatusRow{"Selected skills", fmt.Sprintf("%d for this reply", len(latest.SkillIDs))})
+		}
 		if latest.Metrics != nil {
 			m := latest.Metrics
 			execution = append(execution, StatusRow{"Model requests", fmt.Sprintf("%d · %s total waiting time", m.Requests, durationText(time.Duration(m.ModelTimeMS)*time.Millisecond))})
@@ -304,7 +322,7 @@ func workspaceStatus(st State, chatID, active string, canSteer, queueBlocked boo
 	}
 	schedules, mcp := 0, 0
 	for _, s := range st.Schedules {
-		if s.Enabled {
+		if s.Enabled && s.Repeat != "manual" {
 			schedules++
 		}
 	}
@@ -313,7 +331,7 @@ func workspaceStatus(st State, chatID, active string, canSteer, queueBlocked boo
 			mcp++
 		}
 	}
-	add("Queue & limits", StatusRow{"This chat's queue", queue}, StatusRow{"Delivery", steer}, StatusRow{"Action budgets", fmt.Sprintf("%d successful / %d failed calls per reply", c.MaxSteps, c.toolFailureLimit())}, StatusRow{"Timeouts", fmt.Sprintf("%s per model request / %s per reply", durationText(time.Duration(c.TimeoutSec)*time.Second), durationText(time.Duration(c.runTimeout())*time.Second))}, StatusRow{"Skills", fmt.Sprintf("%d installed · only on request or explicitly scheduled", len(st.Skills))}, StatusRow{"Automation", fmt.Sprintf("%d active schedules · %d enabled MCP servers", schedules, mcp)})
+	add("Queue & limits", StatusRow{"This chat's queue", queue}, StatusRow{"Delivery", steer}, StatusRow{"Action budgets", fmt.Sprintf("%d successful / %d failed calls per reply", c.MaxSteps, c.toolFailureLimit())}, StatusRow{"Timeouts", fmt.Sprintf("%s per model request / %s per reply", durationText(time.Duration(c.TimeoutSec)*time.Second), durationText(time.Duration(c.runTimeout())*time.Second))}, StatusRow{"Skills", fmt.Sprintf("%d installed · explicit selection", len(st.Skills))}, StatusRow{"Automation", fmt.Sprintf("%d scheduled jobs · %d enabled MCP servers", schedules, mcp)})
 	// Names, paths and IDs are displayed as text, but scrub saved secrets even if
 	// a user accidentally pasted one into a name or endpoint path.
 	secrets := []string{c.APIKey}

@@ -6,6 +6,8 @@ Record user-visible work under **Unreleased**, grouped as Added, Changed, Fixed 
 
 ### Added
 
+- Procedures can run an ordered chain of saved skills and custom instructions on demand or on a schedule. Each step can select a saved connection or model. The chat records step progress and results.
+
 - Reviewed local memory for preferences and lessons across chats. Use `/memory` to save, review, approve or forget notes for future replies.
 - VS Code bridge 0.1.2 records tokenizer-based input and output estimates per reply and conversation, with coverage in `/status` and access through the agent.
 
@@ -49,6 +51,8 @@ Record user-visible work under **Unreleased**, grouped as Added, Changed, Fixed 
 - VS Code Bridge 0.1.1 no longer rejects complete model responses because they include thinking, data or future response parts. Visible thinking text reaches LiteAgent, plain-text/Markdown data is decoded, and opaque metadata is omitted. Stream failures still discard all partial output and tool calls.
 
 ### Changed
+
+- Rename the schedules workspace to Procedures and add the `/procedures` command. Existing schedules and cron commands remain compatible.
 
 - Render common chat Markdown with native DOM elements in LiteAgent. Raw HTML stays as text and only absolute HTTP(S) links are clickable. Remove the embedded Marked and DOMPurify scripts.
 - Fit the model request to context capacity when available. LiteAgent drops older exchanges first, then shortens tool observations with links to saved history. `/status` shows what was sent. VS Code bridge 0.1.3 reports its model's input limit.

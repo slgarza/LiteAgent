@@ -473,7 +473,7 @@ func (a *App) toggleSkill(w http.ResponseWriter, r *http.Request) {
 				st.Skills[i].Disabled = input.Disabled
 				if input.Disabled {
 					for j := range st.Schedules {
-						if st.Schedules[j].SkillID == st.Skills[i].ID {
+						if st.Schedules[j].usesSkill(st.Skills[i].ID) {
 							st.Schedules[j].Enabled = false
 						}
 					}

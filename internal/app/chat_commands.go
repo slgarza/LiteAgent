@@ -44,7 +44,7 @@ func (a *App) cronCommand(chatID, visible, argument string) (Run, error) {
 		d := json.NewDecoder(strings.NewReader(rest))
 		d.DisallowUnknownFields()
 		if err := d.Decode(&s); err != nil {
-			reply = "Use /cron add with a JSON definition: " + err.Error()
+			reply = "Use /procedures add with a JSON definition. " + err.Error()
 			break
 		}
 		var extra any
@@ -64,7 +64,7 @@ func (a *App) cronCommand(chatID, visible, argument string) (Run, error) {
 			targetChat = ""
 		}
 		// Do not trust caller supplied execution metadata.
-		created, err := a.createSchedule(Schedule{RequestID: a.requestID, ChatID: targetChat, Title: s.Title, Kind: s.Kind, Repeat: s.Repeat, Time: s.Time, Date: s.Date, Cron: s.Cron, Timezone: s.Timezone, SkillID: s.SkillID, Task: s.Task, Enabled: true})
+		created, err := a.createSchedule(Schedule{RequestID: a.requestID, ChatID: targetChat, Title: s.Title, Kind: s.Kind, Repeat: s.Repeat, Time: s.Time, Date: s.Date, Cron: s.Cron, Timezone: s.Timezone, SkillID: s.SkillID, Task: s.Task, Steps: s.Steps, Enabled: true})
 		if err != nil {
 			reply = err.Error()
 		} else {
@@ -75,7 +75,7 @@ func (a *App) cronCommand(chatID, visible, argument string) (Run, error) {
 		if err := a.updateSchedule(rest, action); err != nil {
 			reply = err.Error()
 		} else {
-			reply = "Schedule updated."
+			reply = "Procedure updated."
 		}
 	case "run":
 		if a.active != "" {
@@ -87,9 +87,9 @@ func (a *App) cronCommand(chatID, visible, argument string) (Run, error) {
 				return a.launchSchedule(s, time.Now(), false)
 			}
 		}
-		reply = "Schedule not found."
+		reply = "Procedure not found."
 	case "history":
-		reply = "**Recent scheduled executions**\n\n"
+		reply = "**Recent procedure executions**\n\n"
 		count := 0
 		for _, r := range a.store.Snapshot().Runs {
 			if r.ScheduleID == "" || rest != "" && r.ScheduleID != rest {
@@ -125,7 +125,7 @@ func (a *App) cronCommand(chatID, visible, argument string) (Run, error) {
 			current = next
 		}
 	default:
-		reply = "**Cron commands**\n\n- `/cron list` (or `/crons`)\n- `/cron next 0 14 * * 1-5 America/Mexico_City`\n- `/cron add {\"title\":\"Daily check\",\"kind\":\"task\",\"task\":\"Check example.com and report the heading\",\"repeat\":\"cron\",\"cron\":\"0 14 * * 1-5\"}`\n- `/cron pause ID`, `/cron resume ID`, `/cron delete ID`\n- `/cron run ID` — run now; the next occurrence stays unchanged\n- `/cron history ID`\n\nKinds: reminder, task, skill. For skill, include skill_id. Repeat: cron, daily (time), once (time + date). Runs use saved model settings and require LiteAgent to be running. Failed executions pause the job."
+		reply = "**Procedure commands**\n\n- `/procedures` — list procedures and reminders\n- `/procedures add {\"title\":\"Review figures\",\"kind\":\"procedure\",\"repeat\":\"manual\",\"steps\":[{\"task\":\"Check the totals\"},{\"task\":\"Summarize the results\"}]}`\n- `/procedures run ID`\n- `/procedures pause ID`, `/procedures resume ID`, `/procedures delete ID`\n- `/procedures history ID`\n- `/cron next 0 14 * * 1-5 America/Mexico_City`\n\nSet repeat to manual, cron, daily (time), or once (time and date). A procedure step accepts task, skill_id, connection_id, and model. Failed scheduled executions pause their schedule. The /cron commands also work."
 	}
 	return a.recordReply(chatID, visible, reply, "command", nil)
 }

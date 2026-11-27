@@ -10,6 +10,7 @@
   <script defer src="./markdown.js"></script>
   <script defer src="./app.js"></script>
   <script defer src="./manage.js"></script>
+  <script defer src="./procedures.js"></script>
   <script defer src="./skills.js"></script>
   <script defer src="./notifications.js"></script>
   <script defer src="./setup.js"></script>
@@ -23,7 +24,7 @@
       <div class="history-heading">Your chats</div>
       <div id="history-list" class="history-list" aria-busy="true"><p class="muted">Loading chats…</p></div>
       <button type="button" id="open-settings" class="text-button help-button">Settings</button>
-      <button type="button" id="show-schedules" class="text-button help-button">Schedules</button>
+      <button type="button" id="show-schedules" class="text-button help-button">Procedures</button>
       <button type="button" id="help" class="text-button help-button">Commands</button>
       <button type="button" id="quit-app" class="text-button help-button" hidden>Quit LiteAgent</button>
       <p class="connection" id="connection" role="status">Connecting…</p>
@@ -143,7 +144,7 @@
         <button type="button" data-settings-tab="generation" aria-current="true">Chat &amp; runs</button>
         <button type="button" data-settings-tab="connections">Models &amp; keys</button>
         <button type="button" data-settings-tab="notifications">Notifications</button>
-        <button type="button" data-settings-tab="schedules">Crons &amp; reminders</button>
+        <button type="button" data-settings-tab="schedules">Procedures</button>
         <button type="button" data-settings-tab="skills">Skills</button>
         <button type="button" data-settings-tab="mcp">MCP servers</button>
       </nav>
@@ -195,7 +196,7 @@
         <p id="connections-feedback" class="feedback" role="status"></p>
       </section>
       <section id="panel-skills" class="settings-panel" aria-label="Skills library" hidden>
-        <div class="section-heading"><div><h3>Skills</h3><p class="muted">Procedures and resources. Use a skill explicitly in chat or a schedule.</p></div><div class="card-actions"><button id="import-skill" type="button">Import</button><button id="new-skill" type="button">Add</button></div></div>
+        <div class="section-heading"><div><h3>Skills</h3><p class="muted">Reusable instructions and resources. Use a skill in chat or add it to a procedure.</p></div><div class="card-actions"><button id="import-skill" type="button">Import</button><button id="new-skill" type="button">Add</button></div></div>
         <div id="skills-list" class="management-list"></div>
         <form id="skill-form" class="editor-form" hidden>
           <h4 id="skill-editor-title">New skill</h4>
@@ -261,29 +262,64 @@
         </div>
         <p id="notification-feedback" class="feedback" role="status"></p>
       </section>
-      <section id="panel-schedules" class="settings-panel" aria-label="Crons and reminders" hidden>
-    <h3>Crons &amp; reminders</h3>
-    <p class="muted">All schedules, including those created by LiteAgent in any chat.</p>
-    <div class="schedule-overview"><p id="schedule-summary" class="muted"></p><label class="visually-hidden" for="schedule-filter">Filter schedules</label><select id="schedule-filter"><option value="all">All schedules</option><option value="active">Active</option><option value="paused">Paused</option><option value="attention">Needs attention</option></select></div>
-    <p class="muted">Keep LiteAgent running. Missed occurrences run once on return. Failed or interrupted jobs pause for review.</p>
-    <div id="schedule-list"></div>
-    <details id="schedule-editor"><summary>Create schedule</summary>
-      <form id="schedule-form">
-        <label>Title<input id="schedule-title" required maxlength="1000"></label>
-        <div class="form-grid">
-          <label>Type<select id="schedule-kind"><option value="task">AI task</option><option value="reminder">Reminder</option><option value="skill">Saved skill</option></select></label>
-          <label>Repeat<select id="schedule-repeat"><option value="cron">Cron expression</option><option value="daily">Daily</option><option value="once">Once</option></select></label>
-          <label id="cron-field">Cron (minute hour day month weekday)<input id="schedule-cron" value="0 14 * * 1-5"></label>
-          <label id="time-field" hidden>Local time<input id="schedule-time" type="time" value="14:00"></label>
-          <label id="date-field" hidden>Date<input id="schedule-date" type="date"></label>
-          <label>Time zone<input id="schedule-timezone" required placeholder="America/Mexico_City"></label>
-          <label id="skill-field" hidden>Skill<select id="schedule-skill"></select></label>
+      <section id="panel-schedules" class="settings-panel" aria-label="Procedures" hidden>
+        <h3>Procedures</h3>
+        <p class="muted">Run a sequence of skills and instructions, or set a reminder.</p>
+        <div class="schedule-overview">
+          <p id="schedule-summary" class="muted"></p>
+          <label class="visually-hidden" for="schedule-filter">Filter procedures</label>
+          <select id="schedule-filter"><option value="all">All procedures</option><option value="manual">On demand</option><option value="active">Enabled</option><option value="paused">Paused</option><option value="attention">Needs attention</option></select>
         </div>
-        <label id="task-field">Instructions<textarea id="schedule-task" rows="3" maxlength="12000" placeholder="Complete instructions for each execution"></textarea></label>
-        <div class="dialog-actions"><button type="submit" id="save-schedule" class="primary">Create schedule</button></div>
-      </form>
-    </details>
-    <p id="schedules-feedback" class="feedback" role="status"></p>
+        <div id="schedule-list"></div>
+        <p id="schedules-feedback" class="feedback" role="status"></p>
+        <details id="schedule-editor">
+          <summary id="schedule-editor-title">Create procedure</summary>
+          <form id="schedule-form">
+            <label>Title<input id="schedule-title" required maxlength="1000"></label>
+            <div class="form-grid">
+              <label>Type<select id="schedule-kind"><option value="procedure">Multi-step procedure</option><option value="task">AI task</option><option value="reminder">Reminder</option><option value="skill">Saved skill</option></select></label>
+              <label>Trigger<select id="schedule-repeat"><option value="manual">Run on demand</option><option value="cron">Cron expression</option><option value="daily">Daily</option><option value="once">Once</option></select></label>
+              <label id="cron-field" hidden>Cron (minute hour day month weekday)<input id="schedule-cron" value="0 14 * * 1-5"></label>
+              <label id="time-field" hidden>Local time<input id="schedule-time" type="time" value="14:00"></label>
+              <label id="date-field" hidden>Date<input id="schedule-date" type="date"></label>
+              <label id="timezone-field" hidden>Time zone<input id="schedule-timezone" placeholder="America/Mexico_City"></label>
+              <label id="skill-field" hidden>Skill<select id="schedule-skill"></select></label>
+            </div>
+            <p class="muted procedure-schedule-hint" id="schedule-time-help" hidden>Keep LiteAgent running for scheduled occurrences. Missed occurrences run once on return.</p>
+            <label id="task-field" hidden>Instructions<textarea id="schedule-task" rows="3" maxlength="12000" placeholder="Complete instructions for each execution"></textarea></label>
+            <section id="procedure-fields" class="procedure-fields" aria-labelledby="procedure-steps-title">
+              <h4 id="procedure-steps-title">Steps</h4>
+              <p class="muted">Add a skill, instructions, or both. Later steps can use an excerpt of the previous result.</p>
+              <ol id="procedure-steps"></ol>
+              <button id="add-procedure-step" type="button">Add step</button>
+            </section>
+            <p id="schedule-form-feedback" class="feedback" role="status"></p>
+            <div class="dialog-actions"><button type="button" id="cancel-schedule">Cancel</button><button type="submit" id="save-schedule" class="primary">Create procedure</button></div>
+          </form>
+        </details>
+        <template id="procedure-step-template">
+          <li class="procedure-step">
+            <div class="procedure-step-heading">
+              <strong data-step-title></strong>
+              <div class="card-actions">
+                <button type="button" class="text-button" data-step-action="up">↑</button>
+                <button type="button" class="text-button" data-step-action="down">↓</button>
+                <button type="button" class="text-button" data-step-action="remove">Remove</button>
+              </div>
+            </div>
+            <label>Skill<select data-step-field="skill_id"></select></label>
+            <label>Instructions<textarea data-step-field="task" rows="2" maxlength="12000" placeholder="What should this step do?"></textarea></label>
+            <div class="form-grid">
+              <label>Connection<select data-step-field="connection_id"></select></label>
+              <label>Model override<input data-step-field="model" maxlength="200" autocomplete="off"></label>
+            </div>
+            <datalist></datalist>
+            <div class="procedure-model-actions">
+              <button type="button" class="text-button" data-step-action="models">Find models</button>
+              <span class="feedback" role="status"></span>
+            </div>
+          </li>
+        </template>
       </section>
       </div>
     </div>

@@ -204,6 +204,20 @@ dialog textarea { min-height: 100px; padding-bottom: var(--space-md); }
 .schedule-card { padding-block: var(--space-md); border-bottom: 1px solid var(--color-rule-2); overflow-wrap: anywhere; }
 .schedule-card p { font-size: var(--text-sm); color: var(--color-muted); margin-block: var(--space-xs); }
 .schedule-actions { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
+.procedure-schedule-hint { margin-top: var(--space-sm); }
+.procedure-fields { margin-top: var(--space-lg); }
+.procedure-fields > p { padding: 0; margin-top: var(--space-xs); }
+#procedure-steps { list-style: none; margin: var(--space-md) 0 var(--space-sm); padding: 0; display: grid; gap: var(--space-sm); }
+.procedure-step { min-width: 0; padding: var(--space-md); border: 1px solid var(--color-rule-2); border-radius: 12px; background: var(--color-paper-3); }
+.procedure-step-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-xs); }
+.procedure-step-heading button[data-step-action="up"], .procedure-step-heading button[data-step-action="down"] { min-width: 40px; }
+.procedure-step select, .procedure-step input { text-overflow: ellipsis; }
+.procedure-step textarea { min-height: 76px; }
+.procedure-model-actions { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-xs); margin-top: var(--space-2xs); }
+.procedure-trace { margin-bottom: var(--space-md); color: var(--color-muted); font-size: var(--text-sm); }
+.procedure-trace-list { padding-left: var(--space-lg); }
+.procedure-trace-list > li { padding-left: var(--space-2xs); margin-bottom: var(--space-2xs); }
+.procedure-trace-list .markdown { color: var(--color-ink); }
 .command-menu { position: absolute; bottom: 100%; inset-inline: 0; margin-bottom: var(--space-xs); max-height: 280px; overflow: auto; background: var(--color-paper-3); border: 1px solid var(--color-rule-2); border-radius: 12px; padding: var(--space-xs); z-index: 2; }
 .command-menu button { display: flex; width: 100%; justify-content: flex-start; gap: var(--space-md); border: 0; border-radius: 8px; background: transparent; text-align: left; }
 .command-menu button[aria-selected="true"] { background: var(--color-paper-2); color: var(--color-accent); }

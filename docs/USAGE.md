@@ -38,15 +38,15 @@ On Linux, substitute `./liteagent` for `LiteAgent.exe` in the examples. Use `ser
 
 ## Workspace controls
 
-**Commands** opens a searchable glass palette, also available with **Ctrl/Cmd+K**. Typing `/` in the composer shows matching commands; use arrows and Tab to complete them. In the web UI, `/help`, `/status`, `/config`, `/skills`, `/models` and schedule-list commands open their corresponding panels without adding messages to the conversation. Commands with arguments and terminal commands remain available through the shared backend.
+**Commands** opens a searchable glass palette, also available with **Ctrl/Cmd+K**. Typing `/` in the composer shows matching commands. Use arrows and Tab to complete them. In the web UI, `/help`, `/status`, `/config`, `/skills`, `/models` and `/procedures` open their corresponding panels. Commands with arguments and terminal commands use the shared backend.
 
 **Settings** contains six sections:
 
 - **Chat & runs:** temperature, output token limit, Ollama context size, history window, request/run timeouts, separate successful-action/failure limits, thinking visibility and custom instructions.
 - **Models & API keys:** named provider profiles; add, edit, fetch and select available models, test discovery, activate and remove connections. API keys are never returned to the browser. An empty key preserves the existing credential only for the same provider and endpoint; a checkbox explicitly removes it. Pasting a new key clears that checkbox. Changing endpoints never carries a saved key to the new address. Editing the active profile updates the current connection.
 - **Notifications:** enable desktop alerts, mute or enable the chime, choose whether to be notified about replies while away, and test delivery. Preferences are saved in this browser.
-- **Crons & reminders:** all schedules from every chat, including those created by the agent. Inspect their expression, time zone, next execution, last result and errors; filter, pause, resume, run now, open the conversation or delete a schedule. The sidebar Schedules button opens this section too.
-- **Skills:** import, inspect, edit, update, export, disable and use procedure packages. A skill referenced by a schedule cannot be removed until the schedule is removed.
+- **Procedures** lets you create and edit multi-step workflows, inspect timing and results, and run or schedule work. Reminders and existing scheduled tasks are also listed here. The sidebar **Procedures** button opens this section.
+- **Skills** lets you import, inspect, edit, update, export, disable and use skill packages. Remove references to a skill from Procedures before deleting it.
 - **MCP servers:** save Streamable HTTP endpoints with optional bearer tokens; discover tools, enable/disable, edit or remove servers.
 
 While a reply is running, **Enter** or the send button adds a follow-up to the **message queue** above the composer. Stop remains available. Ready messages run one at a time, in submission order, after the current reply completes successfully. Each queued message becomes a separate reply with that conversation’s history and the model configuration saved when its execution starts. Queues belong to their conversations; work in another chat does not expose its pending message text here.
@@ -118,7 +118,8 @@ Commands work without a model, except `/models`, which contacts the configured p
 | `/model MODEL_ID` | Switch the configured model |
 | `/skills` | Open the library / list installed skills |
 | `/skill NAME [TASK]` | Explicitly use a skill by its slug or ID, with optional task details |
-| `/schedules` | List reminders and scheduled skills |
+| `/procedures` | Open Procedures or list saved workflows and reminders in terminal chat |
+| `/procedures run ID` | Start a saved procedure |
 | `/notifications` | Open sound and desktop notification settings in the web chat |
 | `/stop` | Cancel the current reply and browser operation |
 | `/new` | Start a fresh conversation |
@@ -222,33 +223,39 @@ Packages allow 128 files, 16 MiB total, 8 MiB per resource and 64 KiB for `SKILL
 
 Choose **Use** to prepare `/skill ID` in the composer, add your task details and send. `/skill report-check Review this month's report` also works with the package slug. Skills preload only through explicit selection or scheduled execution. Ordinary chat does not inject procedures by matching words. Ask “Use the monthly report skill” or “Find the reporting skill” when needed; the model is instructed to discover/read only on request. List/search tools return summaries, and companion contents are read separately as needed. A prior reply's skill selection does not carry into the next request automatically. Updates apply to subsequent replies; an active reply keeps its starting package revisions.
 
-Existing saved procedures migrate automatically into packages, keeping their IDs, display names and schedule references. **Disable** excludes a skill from new selections and pauses its schedules; re-enabling it does not resume schedules automatically. Remove linked schedules before removing a skill. Old revisions and removed packages remain on disk until the next startup so active work can finish reading them; startup removes those obsolete files. Back up the whole data directory, including `skills/`, rather than `state.json` alone.
+Legacy saved skills migrate automatically into packages with the same IDs, display names and schedule references. **Disable** excludes the skill from new selections and pauses scheduled workflows that use it. Use **Resume** to re-enable a schedule after the skill is available. Old revisions remain on disk until startup to support active work. Back up the whole data directory, including `skills/`, to preserve package files.
 
-## Reminders and scheduled skills
+## Procedures and reminders
 
-Schedules support **daily**, **one-time** and **five-field cron** execution with an IANA time zone. They can deliver a reminder, execute a saved skill, or run a standalone AI task. Open **Schedules** to create jobs and inspect their next execution, last status, errors and conversation; pause, resume, run now or delete them there. Browser onboarding uses the browser's time zone; otherwise the initial default is `America/Mexico_City`. Check `/status` or set `/config timezone YOUR_ZONE`. Existing schedules retain their own time zones.
+Open **Procedures** in the sidebar to build an ordered workflow. A step can run a saved skill, follow custom instructions, or use both. This sequence can prepare a report.
 
-The server checks schedules every five seconds. Reminders are saved as messages in their original conversation, even without a configured model. A scheduled skill runs the agent with that saved procedure and puts its result in the conversation. One agent operation runs at a time; scheduled tasks wait while it is busy. The oldest due job goes first. Scheduled executions use their saved instructions without inheriting unrelated chat context. Reminders can still arrive during another operation.
+1. Select the **Review figures** skill and specify the reporting period.
+2. Add an instructions-only step to summarize discrepancies.
+3. Select another saved connection or model and the **Write report** skill. Add instructions such as “Use five bullets and identify open questions.”
+
+The [desktop editor](screenshots/procedures-builder-desktop.png) and [mobile editor](screenshots/procedures-builder-mobile.png) show the same controls. Ask the agent to save an ordered procedure in chat, or build it directly in the editor.
+
+A model or connection change applies to that step and the following steps until another override. LiteAgent captures connections and skill revisions at the start of the run. Each step receives an excerpt of the previous step's result as context. When a step uses another provider, that provider receives the excerpt. Open the procedure's chat to see progress, the model used and saved results. A procedure supports up to 12 steps and 12,000 bytes of custom instructions across all steps.
+
+Choose **Run on demand** to use **Run now**, or configure **daily**, **one-time** or **five-field cron** execution with an IANA time zone. Procedures also lists reminders and existing single-skill and AI-task schedules. The server checks schedules every five seconds. Scheduled work waits for the current agent operation to finish and runs the oldest due job first. Reminders are saved as messages and can arrive while another operation is active. Check `/status` or set `/config timezone YOUR_ZONE` for the workspace default.
 
 **LiteAgent and the computer must be running.** There is no Windows service, automatic startup, sleeping-PC wake-up, email or mobile push in this version. Keep the web chat open for browser notifications; the tab can stay in the background. In **Settings → Notifications**, click **Enable desktop alerts** and accept the browser permission prompt. **Test notification** checks the in-app card, desktop alert and sound. Audio requires an interaction with the page and can be muted independently. If permission is blocked or desktop alerts are unsupported, in-app cards still appear. Clicking an alert opens its conversation. Reminders and finished scheduled tasks notify across chats; ordinary reply alerts apply only while away and can be disabled. The first visit silently records historical alerts, subsequent polls do not replay delivered alerts, and browsers supporting Web Locks coordinate delivery across tabs.
 
-Missed occurrences are delivered once when the server resumes, rather than replaying every missed day. An occurrence and its execution are committed atomically before any agent action. Failed, cancelled, timed-out or interrupted executions pause their job and retain the error for review. Restarting never replays an occurrence that already started. Fix the issue before resuming; a one-time job in the past can be executed manually with Run now. There are no automatic retries of external actions.
+Missed occurrences are handled once when the server resumes. An occurrence and its execution are committed atomically before any agent action. A failure or cancellation stops the remaining steps and records the results already saved. Failed, cancelled, timed-out and interrupted scheduled executions pause their job. **Run now** starts a new execution from the first step, so review completed actions before running a procedure again.
 
-Cron examples (minute, hour, day of month, month, day of week):
+### Terminal examples
 
 ```text
+/procedures
+/procedures add {"title":"Review figures","kind":"procedure","repeat":"manual","steps":[{"task":"Check the totals"},{"task":"Summarize the results"}]}
+/procedures run ID
+/procedures history ID
 /cron next 0 14 * * 1-5 America/Mexico_City
-/cron add {"title":"Weekday review","kind":"task","task":"Open https://example.com and report its heading","repeat":"cron","cron":"0 14 * * 1-5"}
-/cron pause ID
-/cron resume ID
-/cron run ID
-/cron history ID
-/cron delete ID
 ```
 
-`/cron next` previews five occurrences. Cron accepts ranges, lists and steps, with minute precision; seconds and `@every` are not supported. Standard cron day-of-month/day-of-week matching applies. Times skipped by a daylight-saving transition are skipped; a repeated local time can occur twice. A one-time schedule at a nonexistent local time is rejected. Run now does not advance the next scheduled occurrence or enable a paused job. Editing a job’s definition currently means replacing it.
+`/cron next` previews five occurrences. Cron fields are minute, hour, day of month, month and day of week. Cron accepts ranges, lists and steps with minute precision. Standard cron day-of-month/day-of-week matching applies. Daylight-saving transitions can skip a scheduled time or cause it to run twice. A one-time schedule at a nonexistent local time is rejected. A successful **Run now** leaves the next scheduled occurrence in place.
 
-You can delete other conversations while the agent is working. Deleting the conversation currently in use stops its reply, waits for tool cleanup, then removes its history and linked schedules. The confirmation explains when a reply will be stopped, and the delete button shows progress while waiting. Files already saved and website actions remain in effect. Removing a scheduled skill requires deleting the schedules that use it first.
+Deleting the conversation currently in use stops its run, waits for tool cleanup, then removes its history and linked procedures. The delete button shows progress while waiting. Files already saved and website actions remain in effect. Edit or delete procedures that reference a skill before removing that skill.
 
 ## Browser and memory
 
@@ -284,7 +291,7 @@ This lightweight client does not launch stdio processes, implement the legacy HT
 
 The local API still requires `X-LiteAgent: 1` for writes. `POST /api/connections/models` discovers models for an unsaved provider/endpoint/key, optionally reusing a matching saved connection's key by ID. It does not modify settings. `POST /api/chat` accepts `queue_if_busy: true` to save a follow-up instead of rejecting a busy agent. It returns either a run or a queued-message record, both with `id`, `chat_id` and `status`. `GET /api/state` includes pending `queue` entries for the selected chat and `can_steer`. `POST /api/queue/ID` supports `steer` (with the expected active `run_id`), `edit` (with `message` and `expected_message`), `remove` and `resume`. An optional `request_id` on chat submissions provides deduplication across queueing, execution and steering; retrying the same payload with the same ID returns the recorded run, even after a restart. Reusing the ID for another payload is rejected. The web chat retains the ID after a failed transmission until the submission succeeds or changes.
 
-`GET /api/schedules`, `POST /api/schedules` and `POST /api/schedules/ID` expose schedule definitions and pause/resume/run/delete actions. Creation also accepts a `request_id` to prevent duplicate jobs after a lost response, including when a fresh chat was created. Generation overrides use `PATCH /api/generation`, while connections and MCP servers have separate credential-preserving endpoints. Stop remains available while model discovery is in flight.
+`GET /api/schedules` and `POST /api/schedules` list and create procedures, reminders and other schedules. Use `kind: "procedure"` with a `steps` array containing `skill_id`, `task`, `connection_id` and `model` fields as needed. `POST /api/schedules/ID` supports pause, resume, run and delete actions. Edit a definition by sending `{"action":"update","schedule":{...}}`. The update keeps the existing ID, conversation and execution history. Creation accepts a `request_id` to deduplicate requests after a lost response.
 
 ## Storage
 
