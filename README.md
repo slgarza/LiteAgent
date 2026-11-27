@@ -174,4 +174,6 @@ One agent operation runs at a time. Scheduled work needs the application and com
 
 ## License
 
-The existing [proprietary license](LICENSE) is retained. A public repository does not grant an open-source license. Third-party terms are in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt) and [web/LICENSES.txt](web/LICENSES.txt).
+LiteAgent is distributed under its proprietary license. [Application license](LICENSE)
+
+See the third-party inventory for bundled components and optional integrations. **About → Third-party notices** opens the license texts locally. [Third-party notices](THIRD_PARTY_NOTICES.txt) · [Full license texts](web/LICENSES.txt)

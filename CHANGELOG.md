@@ -39,6 +39,8 @@ Record user-visible work under **Unreleased**, grouped as Added, Changed, Fixed 
 
 ### Fixed
 
+- About opens the bundled third-party license texts offline. The repository and package notices list the components included in current builds.
+
 - Recover complete saved prompts, steering instructions and replies through paginated history when automatic context trims them.
 - Keep follow-ups that select a new skill queued for their own reply, where the selected procedure can load.
 - Stop a reply when a browser action may have succeeded but its outcome cannot be verified. Ignore stale connection errors when a newer chat refresh has already started.

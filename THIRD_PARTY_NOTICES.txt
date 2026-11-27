@@ -1,138 +1,38 @@
-LiteAgent is an independently implemented application. No OpenClaw or Hermes
-source code is included.
+Third-party notices for LiteAgent
 
-Go runtime and standard library
-------------------------------
-Go binaries incorporate the Go runtime and standard library. Their BSD license
-is reproduced in GO-LICENSE.txt, included with the binary distribution.
+Bundled components
+------------------
+Go runtime and standard library, including packages vendored by Go.
+BSD 3-Clause. Binary packages include the build toolchain's GO-LICENSE.txt.
+https://go.dev/LICENSE
 
-Chrome and ChromeDriver
------------------------
-Chrome is installed separately by the user. ChromeDriver may be downloaded on
-first use from Google's Chrome for Testing distribution. These components retain
-their own licenses and are not included in LiteAgent's downloadable packages.
+IANA Time Zone Database, embedded through Go's time/tzdata package.
+The Go distribution identifies the IANA database as public domain.
+https://www.iana.org/time-zones
+
+robfig/cron v3.0.1 supplies the scheduling parser. MIT.
+https://github.com/robfig/cron/tree/v3.0.1
+
+go.yaml.in/yaml/v3 v3.0.6 reads skill metadata. MIT and Apache 2.0.
+https://github.com/yaml/go-yaml/tree/v3.0.6
+
+The full license texts and Go YAML NOTICE are in web/LICENSES.txt and
+LICENSES.txt in the binary packages. About opens the embedded copy.
+https://github.com/slgarza/LiteAgent/blob/main/web/LICENSES.txt
+
+Optional integrations
+---------------------
+Browser automation uses a separately installed copy of Chrome. LiteAgent can
+download ChromeDriver from Chrome for Testing on first use. Both are
+distributed independently of LiteAgent's packages.
 https://developer.chrome.com/docs/chromedriver/
 
-Models and providers
---------------------
-Ollama, model weights and remote API access are configured separately. Their
-respective licenses and terms apply independently of the LiteAgent source code.
+The optional LiteAgent bridge uses the public Language Model API in a separately
+installed copy of VS Code. Models, weights and hosted API access are supplied by
+their respective providers under their own terms.
+https://code.visualstudio.com/api/extension-guides/ai/language-model
 
-Historical chat rendering notices
----------------------------------
-Marked 18.2.0 (MIT): https://github.com/markedjs/marked
-DOMPurify 3.4.17 (Apache-2.0 option): https://github.com/cure53/DOMPurify
-Earlier LiteAgent builds bundled these libraries. Current builds use
-LiteAgent's own Markdown renderer. The historical license texts remain in
-LICENSES.txt in the distribution and web/LICENSES.txt in the source tree.
-
-Interface references
---------------------
-
-The UI follows familiar chat conventions, with Open WebUI's documented chat
-interface as a reference. No Open WebUI source code is included.
+Interface reference
+-------------------
+Open WebUI's public chat guide served as an interface reference.
 https://docs.openwebui.com/features/chat-conversations/chat-features/
-
-The UI uses local system fonts; no third-party fonts, analytics or remote assets
-are loaded. Node.js, Python and a JavaScript package manager are not needed to run
-LiteAgent. The Go application includes the cron parser listed below.
-
-
-robfig/cron v3.0.1
-------------------
-https://github.com/robfig/cron
-
-Copyright (C) 2012 Rob Figueiredo
-All Rights Reserved.
-
-MIT LICENSE
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of
-this software and associated documentation files (the "Software"), to deal in
-the Software without restriction, including without limitation the rights to
-use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software is furnished to do so,
-subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
-FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
-COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
-IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
-CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-
-
-go.yaml.in/yaml/v3 v3.0.6
--------------------------
-https://github.com/yaml/go-yaml
-The full Apache-2.0 text is also reproduced in web/LICENSES.txt (LICENSES.txt
-in the binary distribution). Upstream LICENSE and NOTICE follow.
-
-
-This project is covered by two different licenses: MIT and Apache.
-
-#### MIT License ####
-
-The following files were ported to Go from C files of libyaml, and thus
-are still covered by their original MIT license, with the additional
-copyright staring in 2011 when the project was ported over:
-
-    apic.go emitterc.go parserc.go readerc.go scannerc.go
-    writerc.go yamlh.go yamlprivateh.go
-
-Copyright (c) 2006-2010 Kirill Simonov
-Copyright (c) 2006-2011 Kirill Simonov
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of
-this software and associated documentation files (the "Software"), to deal in
-the Software without restriction, including without limitation the rights to
-use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
-of the Software, and to permit persons to whom the Software is furnished to do
-so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-### Apache License ###
-
-All the remaining project files are covered by the Apache license:
-
-Copyright (c) 2011-2019 Canonical Ltd
-
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-    http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
-
-Upstream NOTICE:
-Copyright 2011-2016 Canonical Ltd.
-
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-    http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.

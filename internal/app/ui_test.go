@@ -165,6 +165,7 @@ func TestWorkspaceUI(t *testing.T) {
 		await(fmt.Sprintf("document.getElementById('app-version').textContent===%q && document.querySelector('.app-footer').getBoundingClientRect().bottom<=innerHeight", "v"+Version))
 		click("#open-about")
 		await(fmt.Sprintf("document.getElementById('about-dialog').open && document.getElementById('about-title').textContent===%q && document.querySelector('.about-links a').href==='https://github.com/slgarza/LiteAgent' && document.activeElement.closest('#about-dialog')", "LiteAgent v"+Version))
+		await(`document.querySelector('#about-dialog a[href="./LICENSES.txt"]')?.href === new URL('/LICENSES.txt', location.origin).href`)
 		click("[data-close=about-dialog]")
 		await("!document.getElementById('about-dialog').open && document.activeElement.id==='open-about'")
 	}
