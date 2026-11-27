@@ -261,8 +261,14 @@ func (a *App) applicationTool(ctx context.Context, run Run, name string, args ma
 	str := func(key string) string { v, _ := args[key].(string); return v }
 	encode := func(v any) string { raw, _ := json.Marshal(v); return string(raw) }
 	switch name {
+	case "memory_propose":
+		output, err := a.proposeMemory(ctx, run, str("text"))
+		return output, true, err
 	case "conversation_history":
 		output, err := a.conversationHistory(ctx, run, args)
+		return output, true, err
+	case "conversation_usage":
+		output, err := a.conversationUsage(ctx, run, str("run_id"))
 		return output, true, err
 	case "browser_start":
 		err := a.browser.Start(ctx, a.store.Snapshot().Config)

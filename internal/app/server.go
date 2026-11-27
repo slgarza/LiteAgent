@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -480,6 +481,7 @@ func (a *App) beginRun(input ChatRequest, origin string, claim func(*State) erro
 	}
 	run := Run{ID: newID(), RequestID: a.requestID, RequestHash: a.requestHash, ScheduleID: input.ScheduleID, ScheduledFor: input.ScheduledFor, Reasoning: st.Config.reasoningMode(), ChatID: chatID, Origin: origin, Task: input.Task, Status: "running", CreatedAt: now(), Model: st.Config.Model, SkillIDs: ids, Events: []Event{}}
 	run.skillCatalog = st.Skills
+	run.memory = interactiveMemory(st, origin)
 	if run.skillCatalog == nil {
 		run.skillCatalog = []Skill{}
 	}
@@ -666,6 +668,7 @@ func removeChatRecords(st *State, id string) error {
 		}
 	}
 	st.Queue = queue
+	st.Memory = slices.DeleteFunc(st.Memory, func(note MemoryNote) bool { return note.Pending && note.ChatID == id })
 	return nil
 }
 

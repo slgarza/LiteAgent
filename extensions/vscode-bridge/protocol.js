@@ -78,12 +78,34 @@ function cancellable(promise, token) {
     Promise.resolve(promise).then(resolve, reject).finally(() => subscription.dispose());
   });
 }
+async function countTokens(model, value, token) {
+  const count = await cancellable(model.countTokens(value, token), token);
+  if (!Number.isSafeInteger(count) || count < 0 || count > 1e12) throw new BridgeError(502, 'The selected model returned an invalid token count.');
+  return count;
+}
+async function estimateOutput(vscode, model, text, parent) {
+  if (parent.isCancellationRequested) throw new BridgeError(408, 'Model request cancelled or timed out.');
+  const source = new vscode.CancellationTokenSource();
+  const subscription = parent.onCancellationRequested(() => source.cancel());
+  const timer = setTimeout(() => source.cancel(), 1000);
+  try {
+    return await countTokens(model, text, source.token);
+  } catch {
+    if (parent.isCancellationRequested) throw new BridgeError(408, 'Model request cancelled or timed out.');
+    // The response already completed. An unavailable tokenizer must not discard it.
+    return undefined;
+  } finally {
+    clearTimeout(timer);
+    subscription.dispose();
+    source.dispose();
+  }
+}
 async function completion(vscode, model, body, token) {
   const {messages, tools, names} = requestParts(vscode, body);
-  let tokens = 0;
-  for (const message of messages) tokens += await cancellable(model.countTokens(message, token), token);
-  if (tools.length) tokens += await cancellable(model.countTokens(JSON.stringify(tools), token), token);
-  if (tokens > model.maxInputTokens) throw new BridgeError(400, 'Conversation and tools exceed this model’s input limit. Start a new chat or reduce the context.');
+  let inputTokens = 0;
+  for (const message of messages) inputTokens += await countTokens(model, message, token);
+  if (tools.length) inputTokens += await countTokens(model, JSON.stringify(tools), token);
+  if (inputTokens > model.maxInputTokens) throw new BridgeError(400, 'Conversation and tools exceed this model’s input limit. Start a new chat or reduce the context.');
   const options = tools.length ? {tools, toolMode: vscode.LanguageModelChatToolMode.Auto} : {};
   const response = await cancellable(model.sendRequest(messages, options, token), token);
   const iterator = response.stream[Symbol.asyncIterator]();
@@ -134,6 +156,12 @@ async function completion(vscode, model, body, token) {
   const message = {role: 'assistant', content};
   if (reasoning) message.reasoning_content = reasoning;
   if (calls.length) message.tool_calls = calls;
-  return {id: 'chatcmpl-' + randomUUID(), object: 'chat.completion', created: Math.floor(Date.now() / 1000), model: body.model, choices: [{index: 0, message, finish_reason: calls.length ? 'tool_calls' : 'stop'}]};
+  const output = [content, reasoning, ...calls.map(call => call.function.name + '\n' + call.function.arguments)].filter(Boolean).join('\n');
+  const outputTokens = await estimateOutput(vscode, model, output, token);
+  return {
+    id: 'chatcmpl-' + randomUUID(), object: 'chat.completion', created: Math.floor(Date.now() / 1000), model: body.model,
+    choices: [{index: 0, message, finish_reason: calls.length ? 'tool_calls' : 'stop'}],
+    liteagent_usage_estimate: {input_tokens: inputTokens, output_tokens: outputTokens}
+  };
 }
 module.exports = {BridgeError, modelID, requestParts, cancellable, completion};

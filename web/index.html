@@ -33,6 +33,7 @@
       <header class="topbar">
         <button type="button" id="toggle-sidebar" class="text-button mobile-only" aria-controls="sidebar" aria-expanded="false">Chats</button>
         <span class="mobile-wordmark">LiteAgent</span>
+        <button type="button" id="open-about" class="text-button about-button" aria-haspopup="dialog">About</button>
       </header>
       <noscript><p>Enable JavaScript to chat with LiteAgent, or use the CLI.</p></noscript>
       <div id="message-scroll" class="message-scroll">
@@ -88,10 +89,24 @@
         </form>
         <p id="model-feedback" class="model-feedback feedback" role="status"></p>
         <p id="chat-feedback" class="feedback" role="status"></p>
+        <p id="connection-feedback" class="feedback" role="status"></p>
         <p id="composer-hint" class="composer-hint">Enter to send · Shift+Enter for a new line · / or Ctrl+K for commands</p>
       </div>
     </main>
+    <footer class="app-footer">
+      <small>© 2026 Sergio Lozano Garza</small>
+      <small id="app-version"></small>
+    </footer>
   </div>
+  <dialog id="about-dialog" class="glass-dialog about-dialog" aria-labelledby="about-title">
+    <div class="dialog-heading"><h2 id="about-title">LiteAgent</h2><button type="button" data-close="about-dialog" aria-label="Close About" autofocus>×</button></div>
+    <p>© 2026 Sergio Lozano Garza</p>
+    <ul class="about-links">
+      <li><a href="https://github.com/slgarza/LiteAgent" target="_blank" rel="noopener noreferrer">GitHub repository</a></li>
+      <li><a href="https://github.com/slgarza/LiteAgent/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">Proprietary license</a></li>
+      <li><a href="https://github.com/slgarza/LiteAgent/blob/main/THIRD_PARTY_NOTICES.txt" target="_blank" rel="noopener noreferrer">Third-party notices</a></li>
+    </ul>
+  </dialog>
   <dialog id="queue-edit-dialog" class="glass-dialog" aria-labelledby="queue-edit-title">
     <form id="queue-edit-form">
       <div class="dialog-heading"><h2 id="queue-edit-title">Edit queued message</h2><button type="button" data-close="queue-edit-dialog" aria-label="Close editor">×</button></div>
@@ -119,7 +134,7 @@
   </dialog>
   <dialog id="status-dialog" class="glass-dialog status-dialog" aria-labelledby="status-title">
     <div class="dialog-heading"><h2 id="status-title">Workspace status</h2><button type="button" data-close="status-dialog" aria-label="Close status">×</button></div>
-    <p class="muted status-caption">Live snapshot of this workspace and selected chat. Token counts appear only when reported by the provider.</p>
+    <p class="muted status-caption">Live snapshot of this workspace and selected chat. Token counts include provider reports and labeled VS Code estimates.</p>
     <div id="status-content" aria-live="off"></div>
   </dialog>
   <dialog id="settings-dialog" class="glass-dialog settings-dialog" aria-labelledby="settings-title">

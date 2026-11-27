@@ -210,6 +210,68 @@ func TestSteerReplansBeforeExecutingStaleModelTools(t *testing.T) {
 	}
 }
 
+func TestSteerKeepsMessagesWithNewSkillsQueued(t *testing.T) {
+	a := newTestApp(t)
+	started, release := make(chan struct{}), make(chan struct{}, 1)
+	var calls atomic.Int32
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Messages []Message `json:"messages"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Error(err)
+			return
+		}
+		last := request.Messages[len(request.Messages)-1].Content
+		switch calls.Add(1) {
+		case 1:
+			close(started)
+			select {
+			case <-release:
+			case <-r.Context().Done():
+				return
+			}
+		case 2:
+			if last != "Continue the first procedure" {
+				t.Error("the follow-up with the active skill was not applied")
+			}
+		case 3:
+			if !strings.Contains(last, "Start the second procedure") || !strings.Contains(last, "Distinct instructions for the second skill") {
+				t.Error("the separate reply did not load the queued message and its skill")
+			}
+		}
+		fmt.Fprint(w, `{"message":{"content":"Done."}}`)
+	}))
+	defer model.Close()
+	defer close(release)
+	if err := a.store.Update(func(st *State) error {
+		st.Config.BaseURL = model.URL
+		st.Skills = []Skill{
+			{ID: "first", Name: "First", Instructions: "Instructions for the first skill"},
+			{ID: "second", Name: "Second", Instructions: "Distinct instructions for the second skill"},
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	run := postChat(t, a, "", "/skill first Start the first procedure")
+	<-started
+	same := queueMessage(t, a, run.ChatID, "/skill first Continue the first procedure", "same-skill")
+	newSkill := queueMessage(t, a, run.ChatID, "/skill second Start the second procedure", "new-skill")
+	if w := queueCommand(t, a, same, "steer", run.ID); w.Code != 200 {
+		t.Fatal(w.Body.String())
+	}
+	if w := queueCommand(t, a, newSkill, "steer", run.ID); w.Code != 409 || !strings.Contains(w.Body.String(), "separate reply") {
+		t.Fatal(w.Body.String())
+	}
+	release <- struct{}{}
+	a.wg.Wait()
+	st := a.store.Snapshot()
+	if calls.Load() != 3 || len(st.Runs) != 2 || st.Queue[0].Status != "applied" || st.Queue[1].Status != "started" || !reflect.DeepEqual(st.Runs[0].SkillIDs, []string{"second"}) {
+		t.Fatal("steering did not preserve the queued skill")
+	}
+}
+
 func TestSteerWaitsForToolAndSkipsRemainingBatch(t *testing.T) {
 	a := newTestApp(t)
 	started, release := make(chan struct{}), make(chan struct{})

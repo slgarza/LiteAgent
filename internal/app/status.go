@@ -61,6 +61,13 @@ func tokenText(n *int64) string {
 	}
 	return fmt.Sprintf("%d", *n)
 }
+func tokenTotalsText(input, output *int64) string {
+	return tokenText(input) + " in / " + tokenText(output) + " out"
+}
+
+func estimatedUsageText(usage TokenUsage, inputs, outputs, requests int) string {
+	return tokenTotalsText(usage.EstimatedInput, usage.EstimatedOutput) + fmt.Sprintf(" · coverage %d/%d input, %d/%d output requests", inputs, requests, outputs, requests)
+}
 func safeEndpoint(address string) string {
 	u, err := url.Parse(address)
 	if err != nil || u.Host == "" {
@@ -141,26 +148,7 @@ func workspaceStatus(st State, chatID, active string, canSteer, queueBlocked boo
 			break
 		}
 	}
-	var latest *Run
-	var totals TokenUsage
-	requests, reports, replies, legacy := 0, 0, 0, 0
-	for i := range st.Runs {
-		r := &st.Runs[i]
-		if r.ChatID != chatID || r.Origin == "command" || r.Origin == "reminder" {
-			continue
-		}
-		replies++
-		if latest == nil {
-			latest = r
-		}
-		if r.Metrics == nil {
-			legacy++
-			continue
-		}
-		requests += r.Metrics.Requests
-		reports += r.Metrics.UsageReports
-		totals.add(r.Metrics.Totals)
-	}
+	usage, latest := collectConversationUsage(st.Runs, chatID)
 	id, sessionAge, updated := "New chat", "—", "—"
 	if chat != nil {
 		id = chat.ID
@@ -177,11 +165,15 @@ func workspaceStatus(st State, chatID, active string, canSteer, queueBlocked boo
 		}
 		updated = age(stamp, current) + " ago"
 	}
-	coverage := fmt.Sprintf("%d/%d model requests have usage data", reports, requests)
-	if legacy > 0 {
-		coverage += fmt.Sprintf(" · %d older replies without metrics", legacy)
+	coverage := fmt.Sprintf("%d/%d model requests have reported usage", usage.UsageReports, usage.Requests)
+	if usage.UntrackedReplies > 0 {
+		coverage += fmt.Sprintf(" · %d older replies without metrics", usage.UntrackedReplies)
 	}
-	add("Session", StatusRow{"Chat ID", id}, StatusRow{"Age / updated", sessionAge + " / " + updated}, StatusRow{"Saved replies", fmt.Sprint(replies)}, StatusRow{"Tokens · reported totals", tokenText(totals.Input) + " in / " + tokenText(totals.Output) + " out"}, StatusRow{"Usage coverage", coverage})
+	session := []StatusRow{{"Chat ID", id}, {"Age / updated", sessionAge + " / " + updated}, {"Saved replies", fmt.Sprint(usage.Replies)}, {"Tokens · reported totals", tokenTotalsText(usage.Totals.Input, usage.Totals.Output)}, {"Usage coverage", coverage}}
+	if c.Provider == "vscode" || (latest != nil && latest.Provider == "vscode") || usage.EstimatedInputs > 0 || usage.EstimatedOutputs > 0 {
+		session = append(session, StatusRow{"Tokens · VS Code estimates", estimatedUsageText(usage.Totals, usage.EstimatedInputs, usage.EstimatedOutputs, usage.Requests)})
+	}
+	add("Session", session...)
 	cache, context := "Not reported for the last request", "Not reported for the last request"
 	if latest != nil && latest.Metrics != nil {
 		u := latest.Metrics.LastUsage
@@ -201,6 +193,8 @@ func workspaceStatus(st State, chatID, active string, canSteer, queueBlocked boo
 			} else {
 				context += " · capacity not reported"
 			}
+		} else if u.EstimatedInput != nil {
+			context = tokenText(u.EstimatedInput) + " estimated input tokens · model " + latest.Model
 		}
 	}
 	history := chatContext(st, chatID)
@@ -255,7 +249,14 @@ func workspaceStatus(st State, chatID, active string, canSteer, queueBlocked boo
 		}
 		execution = append(execution, StatusRow{"Reply ID", latest.ID}, StatusRow{"Reply state", latest.Status + " · " + latest.Origin + " · " + age(latest.CreatedAt, end)}, StatusRow{"Reply model", provider + " / " + latest.Model + " · reasoning " + reasoning}, StatusRow{"Actions", fmt.Sprintf("%d succeeded · %d failed · %d unknown", success, failed, unknown)}, StatusRow{"Latest event", last}, StatusRow{"Selected skills", fmt.Sprintf("%d for this reply", len(latest.SkillIDs))})
 		if latest.Metrics != nil {
-			execution = append(execution, StatusRow{"Model requests", fmt.Sprintf("%d · %s total waiting time", latest.Metrics.Requests, durationText(time.Duration(latest.Metrics.ModelTimeMS)*time.Millisecond))})
+			m := latest.Metrics
+			execution = append(execution, StatusRow{"Model requests", fmt.Sprintf("%d · %s total waiting time", m.Requests, durationText(time.Duration(m.ModelTimeMS)*time.Millisecond))})
+			if m.Totals.Input != nil || m.Totals.Output != nil {
+				execution = append(execution, StatusRow{"Reply tokens · reported", tokenTotalsText(m.Totals.Input, m.Totals.Output)})
+			}
+			if latest.Provider == "vscode" || m.EstimatedInputs > 0 || m.EstimatedOutputs > 0 {
+				execution = append(execution, StatusRow{"Reply tokens · VS Code estimates", estimatedUsageText(m.Totals, m.EstimatedInputs, m.EstimatedOutputs, m.Requests)})
+			}
 		}
 	}
 	add("Execution", execution...)

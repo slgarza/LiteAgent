@@ -94,6 +94,7 @@ type Event struct {
 
 type Run struct {
 	skillCatalog []Skill
+	memory       []string
 	Provider     string      `json:"provider,omitempty"`
 	ContextLimit int         `json:"context_limit,omitempty"`
 	Metrics      *RunMetrics `json:"metrics,omitempty"`
@@ -125,6 +126,7 @@ type Chat struct {
 }
 
 type State struct {
+	Memory      []MemoryNote    `json:"memory,omitempty"`
 	Connections []Connection    `json:"connections"`
 	MCPServers  []MCPServer     `json:"mcp_servers"`
 	Config      Config          `json:"config"`

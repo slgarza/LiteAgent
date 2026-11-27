@@ -20,7 +20,7 @@ func splitCommand(text string) (string, string) {
 }
 
 func (a *App) resetChat(chatID, message string) (Run, error) {
-	run := Run{ID: newID(), ChatID: chatID, Task: message, Result: "Context reset. Saved messages, skills and schedules are preserved.", Origin: "command", Status: "completed", CreatedAt: now(), FinishedAt: now(), Events: []Event{}, SkillIDs: []string{}}
+	run := Run{ID: newID(), ChatID: chatID, Task: message, Result: "Context reset. Saved messages, skills, schedules and approved memory are preserved.", Origin: "command", Status: "completed", CreatedAt: now(), FinishedAt: now(), Events: []Event{}, SkillIDs: []string{}}
 	return a.recordRun(run, func(st *State) error {
 		for i := range st.Chats {
 			if st.Chats[i].ID == chatID {

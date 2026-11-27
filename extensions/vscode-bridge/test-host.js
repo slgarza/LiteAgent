@@ -18,13 +18,14 @@ async function runTests() {
     assert.ok(model, 'fixture model was not discovered by the native VS Code API');
     const messages = [{role: 'system', content: 'Read files using tools.'}, {role: 'user', content: 'Read the report.'}];
     const tools = [{type: 'function', function: {name: 'filesystem_read', description: 'Read a fixture', parameters: {type: 'object', properties: {path: {type: 'string'}}}}}];
-    const post = async () => {
+    const post = async inputTokens => {
       const response = await fetch(bridge.url + '/chat/completions', {method: 'POST', headers, body: JSON.stringify({model: model.id, messages, tools})});
       const result = await response.json();
       assert.equal(response.status, 200, JSON.stringify(result));
+      assert.deepEqual(result.liteagent_usage_estimate, {input_tokens: inputTokens, output_tokens: 1});
       return result.choices[0].message;
     };
-    const first = await post();
+    const first = await post(2);
     assert.equal(first.tool_calls[0].id, 'fixture-call');
     if (typeof vscode.LanguageModelThinkingPart === 'function') {
       assert.ok(events.thinking, 'fixture did not emit native thinking parts');
@@ -33,7 +34,7 @@ async function runTests() {
     if (typeof vscode.LanguageModelDataPart === 'function') assert.ok(events.data, 'fixture did not emit native data parts');
     assert.ok(!JSON.stringify(first).includes('fixture-private'), 'opaque response metadata escaped the bridge');
     messages.push(first, {role: 'tool', tool_call_id: 'fixture-call', content: 'Test report text'});
-    assert.equal((await post()).content, 'Read the fixture report.');
+    assert.equal((await post(4)).content, 'Read the fixture report.');
     const abort = new AbortController();
     const request = fetch(bridge.url + '/chat/completions', {method: 'POST', headers, body: JSON.stringify({model: model.id, messages: [{role: 'user', content: 'Wait for cancellation'}]}), signal: abort.signal}).catch(() => {});
     const deadline = Date.now() + 5000;

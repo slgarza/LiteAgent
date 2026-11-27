@@ -7,23 +7,27 @@ import (
 	"time"
 )
 
-// Nil means not reported, including on older saved runs. Never substitute zero
-// for an unavailable provider metric or infer billing/quota from these counts.
+// Nil means unavailable, including on older saved runs. Estimates come from
+// tokenizing bridge-visible content and are separate from provider usage.
 type TokenUsage struct {
-	Input      *int64 `json:"input,omitempty"`
-	Output     *int64 `json:"output,omitempty"`
-	Cached     *int64 `json:"cached,omitempty"`
-	CacheWrite *int64 `json:"cache_write,omitempty"`
-	Reasoning  *int64 `json:"reasoning,omitempty"`
+	Input           *int64 `json:"input,omitempty"`
+	Output          *int64 `json:"output,omitempty"`
+	Cached          *int64 `json:"cached,omitempty"`
+	CacheWrite      *int64 `json:"cache_write,omitempty"`
+	Reasoning       *int64 `json:"reasoning,omitempty"`
+	EstimatedInput  *int64 `json:"estimated_input,omitempty"`
+	EstimatedOutput *int64 `json:"estimated_output,omitempty"`
 }
 
 type RunMetrics struct {
-	Requests      int        `json:"requests"`
-	UsageReports  int        `json:"usage_reports"`
-	Totals        TokenUsage `json:"totals"`
-	LastUsage     TokenUsage `json:"last_usage"`
-	ModelTimeMS   int64      `json:"model_time_ms"`
-	LastRequestAt string     `json:"last_request_at,omitempty"`
+	Requests         int        `json:"requests"`
+	UsageReports     int        `json:"usage_reports"`
+	EstimatedInputs  int        `json:"estimated_inputs,omitempty"`
+	EstimatedOutputs int        `json:"estimated_outputs,omitempty"`
+	Totals           TokenUsage `json:"totals"`
+	LastUsage        TokenUsage `json:"last_usage"`
+	ModelTimeMS      int64      `json:"model_time_ms"`
+	LastRequestAt    string     `json:"last_request_at,omitempty"`
 }
 
 func tokenSum(a, b *int64) *int64 {
@@ -45,9 +49,14 @@ func (u *TokenUsage) add(v TokenUsage) {
 	u.Cached = tokenSum(u.Cached, v.Cached)
 	u.CacheWrite = tokenSum(u.CacheWrite, v.CacheWrite)
 	u.Reasoning = tokenSum(u.Reasoning, v.Reasoning)
+	u.EstimatedInput = tokenSum(u.EstimatedInput, v.EstimatedInput)
+	u.EstimatedOutput = tokenSum(u.EstimatedOutput, v.EstimatedOutput)
+}
+func (u TokenUsage) reported() bool {
+	return u.Input != nil || u.Output != nil || u.Cached != nil || u.CacheWrite != nil || u.Reasoning != nil
 }
 func (u TokenUsage) available() bool {
-	return u.Input != nil || u.Output != nil || u.Cached != nil || u.CacheWrite != nil || u.Reasoning != nil
+	return u.reported() || u.EstimatedInput != nil || u.EstimatedOutput != nil
 }
 
 func parseTokenUsage(provider string, data []byte) TokenUsage {
@@ -58,9 +67,7 @@ func parseTokenUsage(provider string, data []byte) TokenUsage {
 	fields := raw
 	if provider != "ollama" {
 		fields = nil
-		if json.Unmarshal(raw["usage"], &fields) != nil {
-			return TokenUsage{}
-		}
+		_ = json.Unmarshal(raw["usage"], &fields)
 	}
 	count := func(values map[string]json.RawMessage, name string) *int64 {
 		var n *int64
@@ -97,6 +104,13 @@ func parseTokenUsage(provider string, data []byte) TokenUsage {
 		u.Cached = detail("prompt_tokens_details", "cached_tokens")
 		u.Reasoning = detail("completion_tokens_details", "reasoning_tokens")
 	}
+	if provider == "vscode" {
+		var estimate map[string]json.RawMessage
+		if json.Unmarshal(raw["liteagent_usage_estimate"], &estimate) == nil {
+			u.EstimatedInput = count(estimate, "input_tokens")
+			u.EstimatedOutput = count(estimate, "output_tokens")
+		}
+	}
 	if u.Input != nil && u.Cached != nil && *u.Cached > *u.Input {
 		u.Cached = nil
 	}
@@ -109,8 +123,8 @@ func parseTokenUsage(provider string, data []byte) TokenUsage {
 type usageContextKey struct{}
 type usageCapture struct{ usage TokenUsage }
 
-// Capture only documented numeric usage from this one request. HTTP errors and
-// missing metrics remain unknown. The capture never changes provider payloads.
+// Capture reported usage and explicitly marked bridge estimates from one request.
+// HTTP errors and missing metrics remain unknown.
 func captureUsage(ctx context.Context, provider string, data []byte) {
 	if capture, ok := ctx.Value(usageContextKey{}).(*usageCapture); ok {
 		capture.usage = parseTokenUsage(provider, data)
@@ -144,8 +158,16 @@ func (s *Store) modelRequestFinished(id string, usage TokenUsage, elapsed time.D
 				}
 				m.ModelTimeMS += max(0, elapsed.Milliseconds())
 				m.LastUsage = usage
-				if usage.available() {
+				if usage.reported() {
 					m.UsageReports++
+				}
+				if usage.EstimatedInput != nil {
+					m.EstimatedInputs++
+				}
+				if usage.EstimatedOutput != nil {
+					m.EstimatedOutputs++
+				}
+				if usage.available() {
 					m.Totals.add(usage)
 				}
 				return nil
@@ -153,4 +175,73 @@ func (s *Store) modelRequestFinished(id string, usage TokenUsage, elapsed time.D
 		}
 		return errors.New("task not found")
 	})
+}
+
+type conversationUsageSummary struct {
+	Replies          int        `json:"replies"`
+	UntrackedReplies int        `json:"replies_without_metrics"`
+	Requests         int        `json:"requests"`
+	UsageReports     int        `json:"usage_reports"`
+	EstimatedInputs  int        `json:"estimated_inputs"`
+	EstimatedOutputs int        `json:"estimated_outputs"`
+	Totals           TokenUsage `json:"totals"`
+}
+
+func meteredReply(run Run, chatID string) bool {
+	return run.ChatID == chatID && run.Origin != "command" && run.Origin != "reminder"
+}
+
+func collectConversationUsage(runs []Run, chatID string) (conversationUsageSummary, *Run) {
+	var summary conversationUsageSummary
+	var latest *Run
+	for i := range runs {
+		r := &runs[i]
+		if !meteredReply(*r, chatID) {
+			continue
+		}
+		if latest == nil {
+			latest = r
+		}
+		summary.Replies++
+		if r.Metrics == nil {
+			summary.UntrackedReplies++
+			continue
+		}
+		summary.Requests += r.Metrics.Requests
+		summary.UsageReports += r.Metrics.UsageReports
+		summary.EstimatedInputs += r.Metrics.EstimatedInputs
+		summary.EstimatedOutputs += r.Metrics.EstimatedOutputs
+		summary.Totals.add(r.Metrics.Totals)
+	}
+	return summary, latest
+}
+
+func usageToolDefinition() ToolDef {
+	return tool("conversation_usage", "Read recorded model token usage and coverage for this conversation and one reply. With no run_id, show the latest finished reply. Counts include repeated context and tool rounds. Bridge estimates are separate from provider-reported counts. Current totals are a snapshot and can increase as this reply continues.", map[string]any{
+		"run_id": stringProp("Reply ID in this conversation. Use the current run ID for usage so far in this reply."),
+	})
+}
+
+func (a *App) conversationUsage(ctx context.Context, run Run, id string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	st := a.store.Snapshot()
+	summary, _ := collectConversationUsage(st.Runs, run.ChatID)
+	response := map[string]any{
+		"session": summary,
+		"note":    "VS Code estimates cover the submitted context and visible output. Missing counts are unknown. Billing and account quota are unavailable.",
+	}
+	for _, r := range st.Runs {
+		if !meteredReply(r, run.ChatID) || (id == "" && r.Status == "running") || (id != "" && r.ID != id) {
+			continue
+		}
+		response["reply"] = map[string]any{"id": r.ID, "status": r.Status, "metrics": r.Metrics}
+		break
+	}
+	if id != "" && response["reply"] == nil {
+		return "", errors.New("reply is not available in this conversation")
+	}
+	data, err := json.Marshal(response)
+	return string(data), err
 }

@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -60,5 +62,78 @@ func TestVSCodeConnectionClearsUnsupportedOverrides(t *testing.T) {
 	}
 	if c.Temperature != nil || c.MaxTokens != 0 || c.reasoningMode() != "auto" {
 		t.Fatal("incompatible generation options carried into VS Code")
+	}
+}
+
+func TestVSCodeUsagePerReplyAndConversation(t *testing.T) {
+	a := newTestApp(t)
+	var calls atomic.Int32
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch calls.Add(1) {
+		case 1:
+			fmt.Fprint(w, `{"liteagent_usage_estimate":{"input_tokens":75,"output_tokens":5},"choices":[{"message":{"tool_calls":[{"id":"history","function":{"name":"conversation_history","arguments":"{}"}}]}}]}`)
+		case 2:
+			fmt.Fprint(w, `{"liteagent_usage_estimate":{"input_tokens":100,"output_tokens":8},"choices":[{"message":{"content":"Done."}}]}`)
+		case 3:
+			fmt.Fprint(w, `{"liteagent_usage_estimate":{"input_tokens":120},"choices":[{"message":{"tool_calls":[{"id":"usage","function":{"name":"conversation_usage","arguments":"{}"}}]}}]}`)
+		case 4:
+			var request struct {
+				Messages []Message `json:"messages"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&request); err != nil || len(request.Messages) == 0 {
+				t.Error("missing tool response", err)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			last := request.Messages[len(request.Messages)-1]
+			var counts struct {
+				Session conversationUsageSummary `json:"session"`
+				Reply   struct {
+					Metrics RunMetrics `json:"metrics"`
+				} `json:"reply"`
+			}
+			if err := json.Unmarshal([]byte(last.Content), &counts); err != nil || last.Role != "tool" || last.ToolCallID != "usage" {
+				t.Errorf("usage unavailable to agent: %q (%v)", last.Content, err)
+			}
+			if counts.Session.Requests != 3 || counts.Session.UsageReports != 0 || counts.Session.EstimatedInputs != 3 || counts.Session.EstimatedOutputs != 2 || tokenTotalsText(counts.Session.Totals.EstimatedInput, counts.Session.Totals.EstimatedOutput) != "295 in / 13 out" || tokenTotalsText(counts.Reply.Metrics.Totals.EstimatedInput, counts.Reply.Metrics.Totals.EstimatedOutput) != "175 in / 13 out" {
+				t.Errorf("wrong agent usage snapshot: %s", last.Content)
+			}
+			fmt.Fprint(w, `{"liteagent_usage_estimate":{"input_tokens":160,"output_tokens":9},"choices":[{"message":{"content":"Read usage."}}]}`)
+		default:
+			t.Error("unexpected inference request")
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	}))
+	defer model.Close()
+	if err := a.store.Update(func(st *State) error {
+		st.Config.Provider, st.Config.BaseURL, st.Config.Model, st.Config.APIKey = "vscode", model.URL, "fixture/model", "synthetic-bridge-token"
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	first := postChat(t, a, "", "Read the previous actions.")
+	if done := waitRun(t, a, first.ID); done.Status != "completed" {
+		t.Fatal(done.Status, done.Result)
+	}
+	second := postChat(t, a, first.ChatID, "How many tokens did you use?")
+	if done := waitRun(t, a, second.ID); done.Status != "completed" {
+		t.Fatal(done.Status, done.Result)
+	}
+	status := postChat(t, a, first.ChatID, "/status")
+	for _, want := range []string{"455 in / 22 out · coverage 4/4 input, 3/4 output", "280 in / 9 out · coverage 2/2 input, 1/2 output", "0/4 model requests have reported usage", "160 estimated input tokens"} {
+		if !strings.Contains(status.Result, want) {
+			t.Errorf("status missed %q", want)
+		}
+	}
+	if _, err := a.conversationUsage(context.Background(), Run{ChatID: "other-chat"}, first.ID); err == nil {
+		t.Fatal("read usage for a reply in another conversation")
+	}
+	reloaded, err := openStore(a.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	summary, _ := collectConversationUsage(reloaded.Snapshot().Runs, first.ChatID)
+	if summary.EstimatedOutputs != 3 || tokenTotalsText(summary.Totals.EstimatedInput, summary.Totals.EstimatedOutput) != "455 in / 22 out" {
+		t.Fatal("bridge usage did not survive reload")
 	}
 }

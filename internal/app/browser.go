@@ -26,6 +26,28 @@ type Browser struct {
 	logFile                *os.File
 }
 
+var errBrowserOutcomeUnknown = errors.New("browser action outcome could not be verified")
+
+type webDriverError struct {
+	code    string
+	message string
+}
+
+func (e *webDriverError) Error() string {
+	return strings.TrimSpace("browser: " + e.code + " " + e.message)
+}
+
+func browserActionError(err error) error {
+	var rejected *webDriverError
+	if errors.As(err, &rejected) {
+		switch rejected.code {
+		case "element click intercepted", "element not interactable", "invalid argument", "invalid session id", "no such alert", "no such element", "no such frame", "no such window", "stale element reference", "unsupported operation":
+			return err
+		}
+	}
+	return fmt.Errorf("%w: %w", errBrowserOutcomeUnknown, err)
+}
+
 func (b *Browser) command(ctx context.Context, method, path string, body any) (json.RawMessage, error) {
 	var data []byte
 	if body != nil {
@@ -36,7 +58,8 @@ func (b *Browser) command(ctx context.Context, method, path string, body any) (j
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := (&http.Client{Timeout: 45 * time.Second}).Do(req)
+	client := &http.Client{Timeout: 45 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -52,8 +75,11 @@ func (b *Browser) command(ctx context.Context, method, path string, body any) (j
 		Message string `json:"message"`
 	}
 	_ = json.Unmarshal(wrapper.Value, &failure)
-	if resp.StatusCode >= 400 || failure.Error != "" {
-		return nil, fmt.Errorf("browser: %s %s", failure.Error, cut(failure.Message, 800))
+	if failure.Error != "" {
+		return nil, &webDriverError{code: failure.Error, message: cut(failure.Message, 800)}
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 || len(wrapper.Value) == 0 {
+		return nil, fmt.Errorf("unexpected WebDriver response (HTTP %d)", resp.StatusCode)
 	}
 	return wrapper.Value, nil
 }
@@ -236,10 +262,20 @@ func (b *Browser) Tool(ctx context.Context, name string, args map[string]any) (s
 			_, err = b.command(ctx, http.MethodPost, path+"/clear", map[string]any{})
 			if err == nil {
 				_, err = b.command(ctx, http.MethodPost, path+"/value", map[string]any{"text": str("text")})
+				if err != nil {
+					return "", fmt.Errorf("%w after clearing the field: %w", errBrowserOutcomeUnknown, err)
+				}
 			}
 		}
 		if name == "browser_select" {
-			_, err = b.execute(ctx, `const e=arguments[0],v=arguments[1];if(e.tagName!=='SELECT')throw Error('The element is not a select control');const o=[...e.options].find(o=>o.value===v||o.text===v);if(!o)throw Error('Option not found');e.value=o.value;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));return e.value;`, []any{map[string]string{"element-6066-11e4-a52e-4f735466cecf": id}, str("value")})
+			var raw json.RawMessage
+			raw, err = b.execute(ctx, `const e=arguments[0],v=arguments[1];if(e.tagName!=='SELECT')return 'The element is not a select control';const o=[...e.options].find(o=>o.value===v||o.text===v);if(!o)return 'Option not found';e.value=o.value;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));return null;`, []any{map[string]string{"element-6066-11e4-a52e-4f735466cecf": id}, str("value")})
+			if err == nil {
+				var rejected string
+				if err = json.Unmarshal(raw, &rejected); err == nil && rejected != "" {
+					return "", errors.New(rejected)
+				}
+			}
 		}
 	case "browser_press":
 		keys := map[string]string{"Enter": "\ue007", "Tab": "\ue004", "Escape": "\ue00c", "ArrowDown": "\ue015", "ArrowUp": "\ue013"}
@@ -271,6 +307,7 @@ func (b *Browser) Tool(ctx context.Context, name string, args map[string]any) (s
 			return "", ctx.Err()
 		case <-time.After(time.Duration(seconds * float64(time.Second))):
 		}
+		return b.Read(ctx)
 	case "browser_tabs":
 		raw, e := b.command(ctx, http.MethodGet, base+"/window/handles", nil)
 		return string(raw), e
@@ -279,13 +316,17 @@ func (b *Browser) Tool(ctx context.Context, name string, args map[string]any) (s
 	case "browser_new_tab":
 		raw, e := b.command(ctx, http.MethodPost, base+"/window/new", map[string]string{"type": "tab"})
 		if e != nil {
-			return "", e
+			return "", browserActionError(e)
 		}
 		var v struct {
 			Handle string `json:"handle"`
 		}
-		_ = json.Unmarshal(raw, &v)
-		_, err = b.command(ctx, http.MethodPost, base+"/window", map[string]string{"handle": v.Handle})
+		if json.Unmarshal(raw, &v) != nil || v.Handle == "" {
+			return "", fmt.Errorf("%w: the new tab handle is missing", errBrowserOutcomeUnknown)
+		}
+		if _, e = b.command(ctx, http.MethodPost, base+"/window", map[string]string{"handle": v.Handle}); e != nil {
+			return "", fmt.Errorf("%w after opening a tab: %w", errBrowserOutcomeUnknown, e)
+		}
 	case "browser_frame":
 		id := str("frame_index")
 		if id == "main" {
@@ -327,7 +368,11 @@ func (b *Browser) Tool(ctx context.Context, name string, args map[string]any) (s
 		return "", errors.New("unknown tool")
 	}
 	if err != nil {
-		return "", err
+		return "", browserActionError(err)
 	}
-	return b.Read(ctx)
+	snapshot, err := b.Read(ctx)
+	if err != nil {
+		return "", fmt.Errorf("%w: ChromeDriver acknowledged the action, but reading the result failed: %w", errBrowserOutcomeUnknown, err)
+	}
+	return snapshot, nil
 }

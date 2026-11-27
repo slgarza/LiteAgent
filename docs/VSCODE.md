@@ -21,7 +21,7 @@ python3 scripts/build-vscode-bridge.py
 
 On Windows, use `py scripts/build-vscode-bridge.py`. Packaging needs Python and Node.js 22+ with npm. The script downloads a pinned version of Microsoft's VS Code packaging tool and creates **`dist/LiteAgent-vscode-bridge.vsix`**. This generated file is local and excluded from Git; no Marketplace or GitHub binary release is published.
 
-In desktop VS Code 1.104 or newer, open **Extensions → … → Install from VSIX** and choose that file. The current bridge version is **0.1.1**. When replacing an older version, stop the bridge, install the new VSIX, run **Developer: Reload Window**, then run **LiteAgent: Start Model Bridge** again. The saved bridge token is retained; no rotation is needed for an upgrade. Rebuild/restart LiteAgent as described in the [README](../README.md#run-from-github-source) to see its new provider option.
+In desktop VS Code 1.104 or newer, open **Extensions → … → Install from VSIX** and choose that file. The current bridge version is **0.1.2**. When replacing an older version, stop the bridge, install the new VSIX, run **Developer: Reload Window**, then run **LiteAgent: Start Model Bridge** again. The saved bridge token is retained; no rotation is needed for an upgrade. Rebuild/restart LiteAgent as described in the [README](../README.md#run-from-github-source) to use the new provider features.
 
 ## Connect
 
@@ -36,6 +36,12 @@ In desktop VS Code 1.104 or newer, open **Extensions → … → Install from VS
 
 The token is for the local bridge, not a remote provider key. Credentials saved by other extensions are not copied into LiteAgent. Available models and account limits come from VS Code and its providers. The model chosen in LiteAgent is used; changing the model in VS Code's chat panel does not change LiteAgent's choice.
 
+## Token usage
+
+LiteAgent saves input and output estimates for each reply, including all its model requests. Look below the reply in the web chat, open `/status` for the latest reply and chat totals, or ask the agent how many tokens the previous reply or current conversation used. Totals remain available after restarting LiteAgent.
+
+The bridge uses the selected model's tokenizer. Input includes the full submitted context and tool definitions, so repeated context is counted on each tool round. Output covers the answer, visible thinking and tool calls the bridge can read. The public VS Code API does not expose provider billing, hidden tokens, account quota or cache usage. Missing measurements stay unknown and older replies are unchanged. See the [VS Code Language Model API](https://code.visualstudio.com/api/references/vscode-api#LanguageModelChat).
+
 ## When something is unavailable
 
 | Situation | What to do |
@@ -47,7 +53,7 @@ The token is for the local bridge, not a remote provider key. Credentials saved 
 | Model removed / 404 | Fetch models again and choose an available ID. |
 | Blocked / 429 | Check provider access and quota in VS Code. The bridge does not bypass limits. |
 | Tool request rejected | Choose a model that supports the tools LiteAgent sends. A successful text test does not establish tool support. |
-| `unsupported response part` / bridge 502 from version 0.1.0 | Install bridge 0.1.1, reload the VS Code window and restart the bridge. This fixes rejection of otherwise valid replies that also contain thinking/data parts. |
+| `unsupported response part` / bridge 502 from version 0.1.0 | Install the current bridge, reload the VS Code window and restart the bridge. Versions 0.1.1 and later accept supported replies that also contain thinking/data parts. |
 | Context too large | Start a new chat or reduce LiteAgent's history/context. |
 | Timeout | Check both LiteAgent's request/run deadline and VS Code's **LiteAgent Bridge: Timeout Seconds**. The bridge defaults to 900 seconds. |
 

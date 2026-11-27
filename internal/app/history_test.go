@@ -26,6 +26,14 @@ func TestMultilingualHistoryKeepsLatestActionEvidence(t *testing.T) {
 	if len(history) < 2 || !strings.Contains(history[len(history)-1].Content, "proof.txt") {
 		t.Fatal("latest action evidence was displaced by long text")
 	}
+	for _, reference := range []string{`run_id="latest", field="request"`, `run_id="latest", event_index=6`} {
+		if !strings.Contains(history[0].Content, reference) {
+			t.Fatal("missing retrieval reference", reference)
+		}
+	}
+	if !strings.Contains(history[1].Content, `run_id="latest", field="reply"`) {
+		t.Fatal("missing final reply reference")
+	}
 	bytes := 0
 	for _, message := range history {
 		bytes += len(message.Content)
@@ -237,7 +245,15 @@ func TestHistoryScopeResetPaginationAndThinkingExclusion(t *testing.T) {
 	if got.String() != value {
 		t.Fatal("history pagination lost text")
 	}
-	for _, args := range []map[string]any{{"run_id": "foreign"}, {"run_id": "older"}, {"run_id": "current", "event_index": float64(1)}, {"event_index": float64(0)}} {
+	for _, args := range []map[string]any{
+		{"run_id": "foreign", "field": "request"},
+		{"run_id": "older", "field": "reply"},
+		{"run_id": "current", "event_index": float64(1)},
+		{"event_index": float64(0)},
+		{"field": "request"},
+		{"run_id": "current", "field": "thinking"},
+		{"run_id": "current", "field": "request", "event_index": float64(0)},
+	} {
 		if _, err := a.conversationHistory(context.Background(), Run{ChatID: "a"}, args); err == nil {
 			t.Fatal("invalid history read accepted", args)
 		}
@@ -246,6 +262,43 @@ func TestHistoryScopeResetPaginationAndThinkingExclusion(t *testing.T) {
 	cancel()
 	if _, err := a.conversationHistory(ctx, Run{ChatID: "a"}, nil); err == nil {
 		t.Fatal("cancelled history read proceeded")
+	}
+}
+
+func TestHistoryRecoversSavedRequestAndReply(t *testing.T) {
+	a := newTestApp(t)
+	request := "Original request\n" + strings.Repeat("<&🌎", 1300) + "\nFinal requirement"
+	reply := "Original reply\n" + strings.Repeat("<&🌎", 8000) + "\nFinal answer"
+	if err := a.store.Update(func(st *State) error {
+		st.Chats = []Chat{{ID: "chat"}}
+		st.Runs = []Run{{ID: "saved", ChatID: "chat", Task: request, Result: reply, Status: "completed", Origin: "user"}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct{ field, want string }{{"request", request}, {"reply", reply}} {
+		t.Run(test.field, func(t *testing.T) {
+			var got strings.Builder
+			offset := float64(0)
+			for {
+				page := historyTool(t, a, "chat", map[string]any{"run_id": "saved", "field": test.field, "offset": offset, "limit": 2000})
+				if page["field"] != test.field || page["run_status"] != "completed" || page["total_characters"] != float64(utf8.RuneCountInString(test.want)) {
+					t.Fatal("incorrect saved turn metadata")
+				}
+				got.WriteString(page["content"].(string))
+				if page["truncated"] == false {
+					break
+				}
+				next := page["next_offset"].(float64)
+				if next <= offset {
+					t.Fatal("saved text pagination did not advance")
+				}
+				offset = next
+			}
+			if got.String() != test.want {
+				t.Fatal("pagination lost saved text")
+			}
+		})
 	}
 }
 

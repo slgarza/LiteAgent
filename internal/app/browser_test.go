@@ -9,9 +9,73 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
+
+func TestUnverifiedBrowserActionStopsBeforeAnotherModelRequest(t *testing.T) {
+	for _, test := range []struct {
+		name          string
+		clickStatus   int
+		clickBody     string
+		wantRunStatus string
+		wantCalls     int32
+	}{
+		{"lost action response", 200, "{", "failed", 1},
+		{"missing observation", 200, `{"value":null}`, "failed", 1},
+		{"confirmed rejection", 404, `{"value":{"error":"stale element reference","message":"read the page again"}}`, "completed", 2},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var clicks, modelCalls atomic.Int32
+			driver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/session/fake/url", "/session/fake":
+					fmt.Fprint(w, `{"value":null}`)
+				case "/session/fake/execute/sync":
+					if clicks.Load() == 0 {
+						fmt.Fprint(w, `{"value":{"element-6066-11e4-a52e-4f735466cecf":"fixture"}}`)
+						return
+					}
+					fmt.Fprint(w, `{"value":{"error":"timeout","message":"observation lost"}}`)
+				case "/session/fake/element/fixture/click":
+					clicks.Add(1)
+					w.WriteHeader(test.clickStatus)
+					fmt.Fprint(w, test.clickBody)
+				default:
+					t.Error("unexpected WebDriver request", r.URL.Path)
+					http.NotFound(w, r)
+				}
+			}))
+			t.Cleanup(driver.Close)
+			model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if modelCalls.Add(1) == 1 {
+					fmt.Fprint(w, `{"message":{"tool_calls":[{"function":{"name":"browser_click","arguments":{"element_id":"1"}}}]}}`)
+					return
+				}
+				fmt.Fprint(w, `{"message":{"content":"The requested element changed."}}`)
+			}))
+			t.Cleanup(model.Close)
+			a := newTestApp(t)
+			a.browser.endpoint, a.browser.session = driver.URL, "fake"
+			if err := a.store.Update(func(st *State) error { st.Config.BaseURL = model.URL; return nil }); err != nil {
+				t.Fatal(err)
+			}
+			started := postChat(t, a, "", "Click the submit button once")
+			run := waitRun(t, a, started.ID)
+			if run.Status != test.wantRunStatus || modelCalls.Load() != test.wantCalls || clicks.Load() != 1 {
+				t.Fatalf("run status = %q, model calls = %d, clicks = %d", run.Status, modelCalls.Load(), clicks.Load())
+			}
+			if test.wantRunStatus == "failed" && !strings.Contains(run.Result, "Check the browser before repeating this action") {
+				t.Fatal("missing explanation of the uncertain result")
+			}
+			actions := recordedActions(run)
+			if len(actions) != 1 || actions[0].ResultEvent == nil || run.Events[*actions[0].ResultEvent].Kind != "error" {
+				t.Fatal("the action and its error were not saved")
+			}
+		})
+	}
+}
 
 func TestBrowserIntegration(t *testing.T) {
 	if os.Getenv("LITEAGENT_BROWSER_TEST") != "1" {

@@ -77,6 +77,8 @@ func TestWorkspaceUI(t *testing.T) {
 				return
 			}
 			fmt.Fprint(w, `{"data":[{"id":"fixture/text"},{"id":"fixture/tool"}]}`)
+		case "/vscode/chat/completions":
+			fmt.Fprint(w, `{"liteagent_usage_estimate":{"input_tokens":175,"output_tokens":13},"choices":[{"message":{"content":"The checklist is ready."}}]}`)
 		case "/slow/models":
 			close(slowStarted)
 			select {
@@ -147,6 +149,34 @@ func TestWorkspaceUI(t *testing.T) {
 	}
 	script("window.uiErrors=[]; window.addEventListener('error',e=>uiErrors.push(e.message)); window.addEventListener('unhandledrejection',e=>uiErrors.push(String(e.reason)))")
 	await("document.getElementById('connection').textContent==='Connected locally'")
+	for _, width := range []int{1440, 390} {
+		if _, err := browser.command(ctx, "POST", "/session/"+browser.session+"/window/rect", map[string]int{"width": width, "height": 844}); err != nil {
+			t.Fatal(err)
+		}
+		await(fmt.Sprintf("document.getElementById('app-version').textContent===%q && document.querySelector('.app-footer').getBoundingClientRect().bottom<=innerHeight", "v"+Version))
+		click("#open-about")
+		await(fmt.Sprintf("document.getElementById('about-dialog').open && document.getElementById('about-title').textContent===%q && document.querySelector('.about-links a').href==='https://github.com/slgarza/LiteAgent' && document.activeElement.closest('#about-dialog')", "LiteAgent v"+Version))
+		click("[data-close=about-dialog]")
+		await("!document.getElementById('about-dialog').open && document.activeElement.id==='open-about'")
+	}
+	if _, err := browser.command(ctx, "POST", "/session/"+browser.session+"/window/rect", map[string]int{"width": 1440, "height": 1000}); err != nil {
+		t.Fatal(err)
+	}
+	script(`window.checkedRefresh = false;
+		const normalFetch = window.fetch;
+		let rejectOld;
+		window.fetch = () => new Promise((_, reject) => { rejectOld = reject; });
+		const oldRefresh = refresh();
+		window.fetch = normalFetch;
+		refresh().then(async () => {
+			rejectOld(new Error('Outdated refresh'));
+			await oldRefresh;
+			window.checkedRefresh = true;
+		});`)
+	await("window.checkedRefresh")
+	if string(script("return document.getElementById('connection').textContent==='Connected locally' && document.getElementById('connection-feedback').textContent===''")) != "true" {
+		t.Fatal("an outdated refresh changed the connection status")
+	}
 	if string(script("return document.getElementById('model-description').getBoundingClientRect().height")) != "0" {
 		t.Fatal("model description occupies chat")
 	}
@@ -474,8 +504,11 @@ notificationAudio=null;document.querySelector('[data-settings-tab=notifications]
 	script("document.querySelector('.thinking-trace').scrollIntoView({block:'start'})")
 	screenshot("thinking-mobile.png")
 	_, _ = browser.command(ctx, "POST", "/session/"+browser.session+"/window/rect", map[string]int{"width": 1440, "height": 1000})
-	script("document.querySelector('.action-trace summary').click()")
+	script("document.querySelector('.action-trace').open=false;document.querySelector('.thinking-trace').open=false;document.getElementById('message-scroll').scrollTop=0")
 	screenshot("composer-desktop.png")
+	click("#open-about")
+	screenshot("about-desktop.png")
+	click("[data-close=about-dialog]")
 	script("document.getElementById('model-menu-toggle').click()")
 	await("!document.getElementById('model-menu').hidden && !reasoningLoading")
 	if string(script("return [...document.getElementById('reasoning-select').options].map(o=>o.value).join(',')==='auto,low,high,xhigh' && document.getElementById('reasoning-help').textContent.includes('reported')")) != "true" {
@@ -498,6 +531,7 @@ notificationAudio=null;document.querySelector('[data-settings-tab=notifications]
 		screenshot(fmt.Sprintf("composer-menu-%d.png", width))
 		click("#message")
 		await("document.getElementById('model-menu').hidden")
+		script("document.getElementById('message-scroll').scrollTop=0")
 		screenshot(fmt.Sprintf("composer-%d.png", width))
 	}
 	script("document.getElementById('model-menu-toggle').click();document.getElementById('model-select').value='test-model';document.getElementById('model-select').dispatchEvent(new Event('change'))")
@@ -523,6 +557,15 @@ notificationAudio=null;document.querySelector('[data-settings-tab=notifications]
 	await("document.getElementById('connection-model-feedback').textContent.includes('2 models loaded') && !document.getElementById('connection-vscode-help').hidden && document.getElementById('connection-key').value===''")
 	screenshot("vscode-bridge-settings.png")
 	script("document.getElementById('settings-dialog').close()")
+	bridgeReply := waitRun(t, a, postChat(t, a, "", "Prepare a checklist.").ID)
+	script(fmt.Sprintf("selectChat(%q)", bridgeReply.ChatID))
+	await("document.querySelector('.reply-usage')?.textContent.includes('175 in / 13 out tokens (est.)')")
+	script("openCommandUI('/status')")
+	await("document.getElementById('status-content').textContent.includes('Tokens · VS Code estimates') && document.getElementById('status-content').textContent.includes('175 in / 13 out')")
+	script("document.getElementById('status-dialog').close()")
+	if w := callAPI(t, a, "DELETE", "/api/chats/"+bridgeReply.ChatID, nil, nil); w.Code != 200 {
+		t.Fatal(w.Body.String())
+	}
 	if w := callAPI(t, a, "PUT", "/api/config", localConfig, nil); w.Code != 200 {
 		t.Fatal(w.Body.String())
 	}

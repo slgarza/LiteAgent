@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 )
 
@@ -121,26 +122,33 @@ func (a *App) queueAction(w http.ResponseWriter, r *http.Request) {
 			fail(w, 409, errors.New("the reply is finishing or changed; the message stays in the queue"))
 			return
 		}
-		activeChat := ""
-		bytes := len(item.Message)
+		var activeRun Run
 		for _, run := range st.Runs {
 			if run.ID == a.active {
-				activeChat = run.ChatID
-				for _, event := range run.Events {
-					if event.Kind == "user" {
-						bytes += len(event.Content)
-					}
-				}
+				activeRun = run
+				break
+			}
+		}
+		if activeRun.ChatID != item.ChatID {
+			fail(w, 409, errors.New("Steer is only available in the conversation currently running"))
+			return
+		}
+		for _, skillID := range item.SkillIDs {
+			if !slices.Contains(activeRun.SkillIDs, skillID) {
+				fail(w, 409, errors.New("this message needs a separate reply to load its selected skill"))
+				return
+			}
+		}
+		bytes := len(item.Message)
+		for _, event := range activeRun.Events {
+			if event.Kind == "user" {
+				bytes += len(event.Content)
 			}
 		}
 		for _, queued := range st.Queue {
 			if queued.Status == "steering" && queued.RunID == a.active {
 				bytes += len(queued.Message)
 			}
-		}
-		if activeChat != item.ChatID {
-			fail(w, 409, errors.New("Steer is only available in the conversation currently running"))
-			return
 		}
 		if bytes > 24000 {
 			fail(w, 400, errors.New("steering for one reply is limited to 24000 bytes; leave this message queued for the next reply"))

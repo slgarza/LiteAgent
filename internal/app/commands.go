@@ -76,6 +76,7 @@ const commandHelp = `You can chat normally and ask me to use the browser, create
 - /reset (or /clear) — reset context, keep saved messages and schedules
 - /reasoning MODE — auto, off/on or effort levels supported by your provider
 - /context — inspect the current context size
+- /memory — manage notes and proposals for future conversations
 - /rename TITLE — rename this conversation
 - /retry confirm — repeat the last user request (may repeat browser actions)
 - /cron — manage cron jobs without a model
@@ -293,6 +294,8 @@ func (a *App) command(ctx context.Context, input ChatRequest) (Run, error) {
 			}
 			reply = strings.Join(lines, "\n")
 		}
+	case "/memory":
+		return a.memoryCommand(chatID, visible, argument)
 	case "/schedules", "/crons":
 		reply = scheduleSummary(a.store.Snapshot().Schedules)
 	case "/notifications":

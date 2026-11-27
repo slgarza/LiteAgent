@@ -8,7 +8,7 @@ const el = (tag, text, className) => {
 };
 const statusNames = {running: 'Working…', completed: 'Finished', failed: 'Error', cancelled: 'Stopped', limit: 'Limit reached', interrupted: 'Interrupted', timed_out: 'Timed out'};
 const toolNames = {browser_open: 'Opening a page', browser_read: 'Reading the page', browser_click: 'Clicking a control', browser_type: 'Entering text', browser_select: 'Selecting an option', browser_tabs: 'Checking tabs', browser_switch: 'Switching tabs', browser_downloads: 'Checking downloads', skills_search: 'Finding a skill', skills_read: 'Loading a skill'};
-Object.assign(toolNames, {conversation_history: 'Reviewing recorded actions', filesystem_info: 'Checking local folders', filesystem_stat: 'Checking file details', filesystem_list: 'Listing files', filesystem_read: 'Reading a file', filesystem_mkdir: 'Creating a folder', filesystem_write: 'Saving a file', filesystem_edit: 'Editing a file', filesystem_office_read: 'Reading an Office document', filesystem_office_edit: 'Editing document text', filesystem_sheet_set: 'Updating spreadsheet cells'});
+Object.assign(toolNames, {conversation_history: 'Reviewing recorded actions', conversation_usage: 'Checking token usage', filesystem_info: 'Checking local folders', filesystem_stat: 'Checking file details', filesystem_list: 'Listing files', filesystem_read: 'Reading a file', filesystem_mkdir: 'Creating a folder', filesystem_write: 'Saving a file', filesystem_edit: 'Editing a file', filesystem_office_read: 'Reading an Office document', filesystem_office_edit: 'Editing document text', filesystem_sheet_set: 'Updating spreadsheet cells'});
 let state = null;
 let chatID = new URLSearchParams(location.search).get('chat');
 let initialized = false, revision = 0, previousHistory = '', renderedChat;
@@ -364,6 +364,25 @@ function thinkingTrace(run) {
   details.append(body);
   return details;
 }
+function replyUsage(run) {
+  const metrics = run.metrics;
+  const totals = metrics?.totals || {};
+  const format = (input, output) => `${input?.toLocaleString() ?? '—'} in / ${output?.toLocaleString() ?? '—'} out`;
+  const parts = [], details = [];
+  if (totals.input != null || totals.output != null) {
+    parts.push(format(totals.input, totals.output) + ' tokens');
+    details.push(`Reported usage for ${metrics.usage_reports} of ${metrics.requests} model requests.`);
+  }
+  if (totals.estimated_input != null || totals.estimated_output != null) {
+    parts.push(format(totals.estimated_input, totals.estimated_output) + ' tokens (est.)');
+    details.push(`VS Code estimates cover ${metrics.estimated_inputs || 0} of ${metrics.requests} model inputs and ${metrics.estimated_outputs || 0} of ${metrics.requests} visible outputs.`);
+  }
+  if (!parts.length && run.provider === 'vscode') parts.push('Token usage unavailable');
+  if (!parts.length) return null;
+  const usage = el('span', parts.join(' · '), 'reply-usage');
+  usage.title = details.join(' ');
+  return usage;
+}
 function renderConversation() {
   const container = $('messages'), scroller = $('message-scroll');
   const changedChat = renderedChat !== chatID;
@@ -411,11 +430,16 @@ function renderConversation() {
     const text = run.result || run.events.filter(event => event.kind === 'assistant').map(event => event.content).join('\n\n');
     if (text) assistant.append(markdown(text));
     if (run.status !== 'running' && run.status !== 'completed') assistant.append(el('p', statusNames[run.status], 'run-error'));
-    if (run.status === 'completed') {
+    const usage = run.status !== 'running' && replyUsage(run);
+    if (run.status === 'completed' || usage) {
       const actions = el('div', undefined, 'message-actions');
-      const copy = el('button', 'Copy', 'text-button'); copy.type = 'button';
-      copy.addEventListener('click', async () => { try { await navigator.clipboard.writeText(run.result); copy.textContent = 'Copied'; } catch { feedback('chat-feedback', 'Copy is unavailable in this browser.', true); } });
-      actions.append(copy); assistant.append(actions);
+      if (run.status === 'completed') {
+        const copy = el('button', 'Copy', 'text-button'); copy.type = 'button';
+        copy.addEventListener('click', async () => { try { await navigator.clipboard.writeText(run.result); copy.textContent = 'Copied'; } catch { feedback('chat-feedback', 'Copy is unavailable in this browser.', true); } });
+        actions.append(copy);
+      }
+      if (usage) actions.append(usage);
+      assistant.append(actions);
     }
     const steers = run.events.filter(event => event.kind === 'user').map(event => {
       const message = el('div', undefined, 'message user-message steered-message');
@@ -437,14 +461,20 @@ async function refresh() {
     state = next;
     if (chatID && !state.chats.some(chat => chat.id === chatID)) { selectChat(null); return; }
     initialized = true;
+    const version = state.version ? 'v' + state.version : '';
+    if ($('app-version').textContent !== version) {
+      $('app-version').textContent = version;
+      $('about-title').textContent = version ? 'LiteAgent ' + version : 'LiteAgent';
+    }
     $('connection').textContent = 'Connected locally'; $('connection').classList.remove('error');
+    feedback('connection-feedback', '');
     syncModelPicker();
     syncReasoning();
     renderReasoning(); renderSchedules(); renderManagement(); renderStatus(); renderHistory(); renderConversation(); renderQueue(); updateControls(); notifyUpdates(state.alerts || []);
   } catch (error) {
-    if (serverStopping) return;
+    if (serverStopping || request !== revision || requestedChat !== chatID) return;
     $('connection').textContent = 'Connection lost. Retrying…'; $('connection').classList.add('error');
-    feedback('chat-feedback', error.message, true);
+    feedback('connection-feedback', 'Connection lost. Retrying… ' + error.message, true);
   }
 }
 $('chat-form').addEventListener('submit', async event => {
@@ -471,7 +501,7 @@ $('chat-form').addEventListener('submit', async event => {
       const url = new URL(location.href); url.searchParams.set('chat', chatID); history.replaceState(null, '', url);
       if ($('message').value === submittedText) $('message').value = '';
       renderCommands();
-      if (['queued', 'paused', 'steering'].includes(run.status)) feedback('chat-feedback', run.status === 'paused' ? 'Message saved. Resume it from the queue.' : 'Message queued. Use Steer to apply it to the current reply.');
+      if (['queued', 'paused', 'steering'].includes(run.status)) feedback('chat-feedback', run.status === 'paused' ? 'Message saved. Resume it from the queue.' : 'Message queued.');
       await refresh(); $('message-scroll').scrollTop = $('message-scroll').scrollHeight;
     } catch (error) { feedback('chat-feedback', error.message, true); }
   });
@@ -488,18 +518,22 @@ function sendCommand(command) { $('message').value=command; $('chat-form').reque
 
 function renderQueue() {
   const items = state.queue || [];
-  const signature = JSON.stringify([items, state.active, state.can_steer, state.active_chat_id, chatID, [...queueBusy]]);
+  const activeSkills = state.runs?.find(run => run.id === state.active)?.skill_ids || [];
+  const signature = JSON.stringify([items, state.active, state.can_steer, state.active_chat_id, activeSkills, chatID, [...queueBusy]]);
   if (signature === queueSignature) return;
   queueSignature = signature;
   $('message-queue').hidden = !items.length;
   $('queue-summary').textContent = items.length + (items.length === 1 ? ' queued message' : ' queued messages');
   $('message-queue').querySelector('.queue-help').textContent = items.some(item => item.status === 'paused') ? 'Paused messages wait for Resume' : 'Sent after the current reply';
   const rows = items.map(item => {
+    const sameChat = state.active_chat_id === item.chat_id;
+    const needsSkill = sameChat && item.skill_ids?.some(id => !activeSkills.includes(id));
     const row = el('li', undefined, 'queue-row'); row.dataset.queueId = item.id;
     const icon = el('span', '↳', 'queue-symbol'); icon.setAttribute('aria-hidden', 'true');
     const content = el('div', undefined, 'queue-content');
     const text = el('p', item.message, 'queue-message'); text.title = item.message; content.append(text);
     if (item.note) content.append(el('p', item.note, 'queue-note'));
+    else if (needsSkill) content.append(el('p', 'Runs separately to load the selected skill.', 'queue-note'));
     row.append(icon, content);
     const controls = el('div', undefined, 'queue-controls');
     const action = (label, name, disabled = false) => {
@@ -509,7 +543,7 @@ function renderQueue() {
       controls.append(button); return button;
     };
     if (item.status === 'paused') action('Resume', 'resume');
-    else action(item.status === 'steering' ? 'Steering…' : '↪ Steer', 'steer', item.status === 'steering' || !state.can_steer || state.active_chat_id !== item.chat_id);
+    else action(item.status === 'steering' ? 'Steering…' : '↪ Steer', 'steer', item.status === 'steering' || !state.can_steer || !sameChat || needsSkill);
     const edit = action('✎', 'edit', item.status === 'steering'); edit.title = 'Edit queued message'; edit.setAttribute('aria-label', edit.title);
     const remove = action('×', 'remove'); remove.title = 'Remove queued message'; remove.setAttribute('aria-label', remove.title);
     row.append(controls); return row;
@@ -553,6 +587,7 @@ const commands = [
   ['/help', 'All commands'], ['/new', 'New conversation'], ['/reset', 'Fresh context; keep history'],
   ['/status', 'Session, usage, context and execution'], ['/reasoning', 'Set reasoning effort'],
   ['/config', 'Inspect and change settings'], ['/context', 'Inspect conversation context'],
+  ['/memory', 'Review and manage memory for future chats'],
   ['/rename', 'Rename this chat'], ['/retry', 'Repeat the latest request'], ['/stop', 'Stop the current run'],
   ['/cron', 'Create, preview and manage jobs'], ['/crons', 'List scheduled jobs'],
   ['/skills', 'Skill library'], ['/skill', 'Use a skill by name or ID'], ['/models', 'List models'], ['/model', 'Switch model'],
@@ -729,6 +764,7 @@ function renderSchedules() {
 }
 function initExtras() {
   for (const button of document.querySelectorAll('[data-close]')) button.addEventListener('click', () => $(button.dataset.close).close());
+  $('open-about').addEventListener('click', () => $('about-dialog').showModal());
   $('show-settings').addEventListener('click', () => { setModelMenu(false); showSettings(); });
   $('model-menu-toggle').addEventListener('click', () => setModelMenu($('model-menu').hidden));
   $('close-model-menu').addEventListener('click', () => setModelMenu(false, true));

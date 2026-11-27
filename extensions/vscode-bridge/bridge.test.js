@@ -111,6 +111,40 @@ test('no partial tool calls escape a broken response stream', async t => {
   const result = await request('/chat/completions', {model: modelID(selected), tools, messages: [{role: 'user', content: 'Read'}]});
   assert.equal(result.status, 502);
   assert.ok(!result.body.choices);
+  assert.ok(!result.body.liteagent_usage_estimate);
+});
+test('token estimates include the submitted messages and tools and count visible output once', async t => {
+  const selected = model({
+    async countTokens(value) {
+      if (value instanceof LanguageModelChatMessage) return 10;
+      if (value.startsWith('[{')) return 4;
+      assert.equal(value, 'Looked 🌎.\nChecking.\nfilesystem_read\n{"path":"~/report.txt"}');
+      return 7;
+    },
+    sendRequest: async () => ({stream: (async function* () {
+      yield new LanguageModelTextPart('Looked ');
+      yield new LanguageModelTextPart('🌎.');
+      yield new LanguageModelThinkingPart('Checking.', 'fixture-private-id');
+      yield new LanguageModelDataPart(Buffer.from('fixture-private-data'), 'application/octet-stream');
+      yield new LanguageModelToolCallPart('fixture-call', 'filesystem_read', {path: '~/report.txt'});
+    })()})
+  });
+  const {request} = await fixture(t, [selected]);
+  const result = await request('/chat/completions', {model: modelID(selected), tools, messages: [{role: 'user', content: 'Read'}]});
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.body.liteagent_usage_estimate, {input_tokens: 14, output_tokens: 7});
+  assert.equal(result.body.usage, undefined);
+});
+test('an unavailable output tokenizer preserves the finished message and input count', async t => {
+  const selected = model({async countTokens(value, cancellation) {
+    if (value instanceof LanguageModelChatMessage) return 12;
+    return new Promise(resolve => cancellation.onCancellationRequested(() => resolve(NaN)));
+  }});
+  const {request} = await fixture(t, [selected]);
+  const result = await request('/chat/completions', {model: modelID(selected), messages: [{role: 'user', content: 'Hello'}]});
+  assert.equal(result.status, 200);
+  assert.equal(result.body.choices[0].message.content, 'Hello');
+  assert.deepEqual(result.body.liteagent_usage_estimate, {input_tokens: 12});
 });
 test('thinking and additional response parts do not discard valid text or tool calls', async t => {
   const opaque = {signature: 'fixture-private-signature', encrypted: 'fixture-private-state', _completeThinking: 'fixture-private-metadata'};

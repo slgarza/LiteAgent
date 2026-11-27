@@ -6,6 +6,9 @@ Record user-visible work under **Unreleased**, grouped as Added, Changed, Fixed 
 
 ### Added
 
+- Reviewed local memory for preferences and lessons across chats. Use `/memory` to save, review, approve or forget notes for future replies.
+- VS Code bridge 0.1.2 records tokenizer-based input and output estimates per reply and conversation, with coverage in `/status` and access through the agent.
+
 - Agent Skills packages with YAML `SKILL.md`, preserved OpenClaw/Hermes metadata, companion resources and explicit compatibility notes. Import one package from ZIP, a selected folder or a public GitHub repository; export it as a ZIP.
 - Skills library with file inspection, paginated previews, guarded text editing, package updates, disable/enable and **Use**. `/skill NAME [TASK]` selects a package explicitly; resources load on request, and binary templates can be copied to working files. Scripts and dependency installers remain unsupported.
 - Automatic migration of saved procedures while preserving IDs and schedule links; immutable package revisions keep active work consistent during updates. Disabling a skill pauses its schedules.
@@ -33,6 +36,10 @@ Record user-visible work under **Unreleased**, grouped as Added, Changed, Fixed 
 - Automatic refresh of installed Ollama models while idle; the main picker no longer presents a missing default model as ready.
 
 ### Fixed
+
+- Recover complete saved prompts, steering instructions and replies through paginated history when automatic context trims them.
+- Keep follow-ups that select a new skill queued for their own reply, where the selected procedure can load.
+- Stop a reply when a browser action may have succeeded but its outcome cannot be verified. Ignore stale connection errors when a newer chat refresh has already started.
 
 - Removed automatic skill injection based on overlapping words in chat. Skills preload only through explicit selection or scheduled skill runs; model instructions require a user request before skill discovery/use and avoid redundant reads.
 
