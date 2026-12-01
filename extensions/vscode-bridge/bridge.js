@@ -68,7 +68,9 @@ async function startBridge(vscode, {token, port = 8788, timeoutMs = 900000, canS
       }
     } catch (error) {
       const {status, message} = errorResponse(error);
-      reply(res, status, {error: {message, type: 'bridge_error'}});
+      const result = {error: {message, type: 'bridge_error'}};
+      if (error instanceof BridgeError && error.usageEstimate) result.liteagent_usage_estimate = error.usageEstimate;
+      reply(res, status, result);
     } finally {
       clearTimeout(timer);
       if (source) { source.cancel(); source.dispose(); running.delete(source); }

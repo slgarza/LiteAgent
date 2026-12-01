@@ -125,10 +125,14 @@ type usageContextKey struct{}
 type usageCapture struct{ usage TokenUsage }
 
 // Capture reported usage and explicitly marked bridge estimates from one request.
-// HTTP errors and missing metrics remain unknown.
-func captureUsage(ctx context.Context, provider string, data []byte) {
-	if capture, ok := ctx.Value(usageContextKey{}).(*usageCapture); ok {
-		capture.usage = parseTokenUsage(provider, data)
+// The bridge can preserve measured estimates even when a reply fails.
+func captureUsage(ctx context.Context, provider string, data []byte, succeeded bool) {
+	if capture, ok := ctx.Value(usageContextKey{}).(*usageCapture); ok && (succeeded || provider == "vscode") {
+		usage := parseTokenUsage(provider, data)
+		if !succeeded {
+			usage = TokenUsage{EstimatedInput: usage.EstimatedInput, EstimatedOutput: usage.EstimatedOutput}
+		}
+		capture.usage = usage
 	}
 }
 

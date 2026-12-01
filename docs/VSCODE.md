@@ -21,7 +21,7 @@ python3 scripts/build-vscode-bridge.py
 
 On Windows, use `py scripts/build-vscode-bridge.py`. Packaging needs Python and Node.js 22+ with npm. The script downloads a pinned version of Microsoft's VS Code packaging tool and creates **`dist/LiteAgent-vscode-bridge.vsix`**. This generated file is local and excluded from Git; no Marketplace or GitHub binary release is published.
 
-In desktop VS Code 1.104 or newer, open **Extensions → … → Install from VSIX** and choose that file. The current bridge version is **0.1.3**. When replacing an older version, stop the bridge, install the new VSIX, run **Developer: Reload Window**, then run **LiteAgent: Start Model Bridge** again. The saved bridge token is retained. Rebuild/restart LiteAgent as described in the [README](../README.md#run-from-github-source) to use the new provider features.
+In desktop VS Code 1.104 or newer, open **Extensions → … → Install from VSIX** and choose that file. The current bridge version is **0.1.4**. When replacing an older version, stop the bridge, install the new VSIX, run **Developer: Reload Window**, then run **LiteAgent: Start Model Bridge** again. The saved bridge token is retained. Rebuild/restart LiteAgent as described in the [README](../README.md#run-from-github-source) to use the new provider features.
 
 ## Connect
 
@@ -40,7 +40,7 @@ The token is for the local bridge, not a remote provider key. Credentials saved 
 
 LiteAgent saves input and output estimates for each reply, including all its model requests. Look below the reply in the web chat, open `/status` for the latest reply and chat totals, or ask the agent how many tokens the previous reply or current conversation used. Totals remain available after restarting LiteAgent.
 
-The bridge uses the selected model's tokenizer. Input includes the full submitted context and tool definitions, so repeated context is counted on each tool round. Output covers the answer, visible thinking and tool calls the bridge can read. The public VS Code API does not expose provider billing, hidden tokens, account quota or cache usage. Missing measurements stay unknown and older replies are unchanged. See the [VS Code Language Model API](https://code.visualstudio.com/api/references/vscode-api#LanguageModelChat).
+The bridge uses the selected model's tokenizer. Input includes the full submitted context and tool definitions, so repeated context is counted on each tool round. If the tokenizer rejects structured messages, the bridge tries counting the serialized input. Output covers the answer, visible thinking and tool calls the bridge can read. Requests can continue when the tokenizer is unavailable, and a completed empty reply can still record measured input. A dash marks an unavailable count, and `/status` shows input and output coverage independently. The public API exposes tokenizer estimates and leaves provider billing, hidden tokens, account quota and cache usage to the provider. See the [VS Code Language Model API](https://code.visualstudio.com/api/references/vscode-api#LanguageModelChat).
 
 ## When something is unavailable
 
@@ -53,6 +53,7 @@ The bridge uses the selected model's tokenizer. Input includes the full submitte
 | Model removed / 404 | Fetch models again and choose an available ID. |
 | Blocked / 429 | Check provider access and quota in VS Code. The bridge does not bypass limits. |
 | Tool request rejected | Choose a model that supports the tools LiteAgent sends. A successful text test does not establish tool support. |
+| Empty response / 502 | Run **LiteAgent: Authorize and Test a Model** for the same model. If the text test also returns no answer, check the model's provider in VS Code. If the test passes and LiteAgent reports an empty reply with tools enabled, check the model's tool support. |
 | `unsupported response part` / bridge 502 from version 0.1.0 | Install the current bridge, reload the VS Code window and restart the bridge. Versions 0.1.1 and later accept supported replies that also contain thinking/data parts. |
 | Context too large | Start a new chat or reduce LiteAgent's history/context. |
 | Timeout | Check both LiteAgent's request/run deadline and VS Code's **LiteAgent Bridge: Timeout Seconds**. The bridge defaults to 900 seconds. |
@@ -61,9 +62,9 @@ The bridge stays local to the desktop computer running VS Code, including when a
 
 ## Supported behavior
 
-Text messages, function-call definitions, tool calls/results and Stop cancellation are translated through VS Code's public API. When the installed VS Code exposes native thinking parts, their visible text is forwarded as `reasoning_content` for LiteAgent’s Thinking history. Signatures, IDs, encrypted state and other thinking metadata are never included. Native data parts with exact `text/plain` or `text/markdown` MIME types are decoded as UTF-8; other data and unknown future part types are ignored without aborting supported text/tool output. The bridge requires answer text or tool calls, so a response containing only thinking or unsupported data is still an error. LiteAgent executes the tools. Responses are returned only after the model finishes; a broken response stream never returns partial tool calls for execution. No request is retried automatically by the bridge.
+Text messages, function-call definitions, tool calls/results and Stop cancellation are translated through VS Code's public API. When the installed VS Code exposes native thinking parts, their visible text is forwarded as `reasoning_content` for LiteAgent’s Thinking history. Signatures, IDs, encrypted state and other thinking metadata are never included. Native `text/plain` and `text/markdown` data parts are decoded as UTF-8, including declarations such as `text/plain; charset=utf-8`. A complete reply requires answer text or tool calls. The bridge skips other data and unknown future parts. LiteAgent executes the tools after the model finishes its response stream successfully. No request is retried automatically by the bridge.
 
-Bridge 0.1.3 includes the selected model’s input token limit in model discovery when available. LiteAgent uses it to fit chat history before a request. The bridge still checks the full input with the model’s tokenizer before inference.
+Model discovery includes the selected model’s input token limit when available. LiteAgent uses it to fit chat history before a request. The bridge checks the limit before inference when the tokenizer counts the structured input and tool definitions successfully.
 
 The public consumer API provides user and assistant roles, so system instructions are placed at the start of user-message content. This changes their priority. The bridge uses model defaults for reasoning, temperature and output tokens. Images, structured output and arbitrary provider options are unsupported. It enforces context checks, 2 MiB request/response bounds, at most 65,536 streamed parts per response and a maximum of eight simultaneous bridge requests. Visible thinking and native data bytes count toward the response budget. Malformed text/data and invalid tool calls fail the entire response.
 

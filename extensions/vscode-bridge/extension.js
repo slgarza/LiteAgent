@@ -2,7 +2,7 @@
 const vscode = require('vscode');
 const {randomBytes} = require('node:crypto');
 const {startBridge, errorResponse} = require('./bridge');
-const {cancellable} = require('./protocol');
+const {BridgeError, cancellable, readModelResponse} = require('./protocol');
 
 let bridge, starting, status;
 const authorizations = new Set();
@@ -49,8 +49,8 @@ function activate(context) {
       const timer = setTimeout(() => source.cancel(), config().get('timeoutSeconds', 900) * 1000);
       try {
         const response = await cancellable(picked.model.sendRequest([vscode.LanguageModelChatMessage.User('Reply with OK.')], {justification: 'Allow LiteAgent to send its chat context and tool results to this model through the local bridge.'}, source.token), source.token);
-        const iterator = response.text[Symbol.asyncIterator]();
-        while (!(await cancellable(iterator.next(), source.token)).done) { /* Discard the test reply; never log conversations. */ }
+        const {content} = await readModelResponse(vscode, response, new Set(), source.token);
+        if (!content.trim()) throw new BridgeError(502, 'Model access was granted, but the test returned no answer text. Check the selected model and its provider in VS Code.');
         vscode.window.showInformationMessage('Model access is ready. Select this model in LiteAgent.');
       } finally { clearTimeout(timer); source.cancel(); source.dispose(); subscription.dispose(); authorizations.delete(source); }
     });

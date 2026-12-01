@@ -39,6 +39,9 @@ Record user-visible work under **Unreleased**, grouped as Added, Changed, Fixed 
 
 ### Fixed
 
+- VS Code Bridge 0.1.4 continues a request when the model tokenizer is unavailable, accepts UTF-8 text data with a charset parameter and reports when model streams finish without a usable answer. The VS Code authorization test now checks for answer text.
+- LiteAgent preserves available bridge token estimates on empty replies and shows the bridge's error message in chat. Per-reply counts and `/status` indicate missing input or output measurements.
+
 - About opens the bundled third-party license texts offline. The repository and package notices list the components included in current builds.
 
 - Recover complete saved prompts, steering instructions and replies through paginated history when automatic context trims them.

@@ -21,6 +21,7 @@ func TestWorkspaceUI(t *testing.T) {
 	}
 	a := newTestApp(t)
 	var modelListMode atomic.Int32
+	var bridgeEmptyResponse atomic.Bool
 	quit := make(chan struct{}, 1)
 	a.shutdown = func() { quit <- struct{}{} }
 	slowStarted, slowCancelled := make(chan struct{}), make(chan struct{})
@@ -78,6 +79,11 @@ func TestWorkspaceUI(t *testing.T) {
 			}
 			fmt.Fprint(w, `{"data":[{"id":"fixture/text","max_input_tokens":16384},{"id":"fixture/tool"}]}`)
 		case "/vscode/chat/completions":
+			if bridgeEmptyResponse.Load() {
+				w.WriteHeader(http.StatusBadGateway)
+				fmt.Fprint(w, `{"error":{"message":"The VS Code model returned an empty response.","type":"bridge_error"},"liteagent_usage_estimate":{"input_tokens":175}}`)
+				return
+			}
 			reply, _ := json.Marshal("# Review summary\n\n" +
 				"**Action items** and *notes*.\nUse `report.txt` here.\n\n" +
 				"- Totals\n  1. Confirm figures\n\n" +
@@ -606,6 +612,19 @@ notificationAudio=null;document.querySelector('[data-settings-tab=notifications]
 	}
 	script("openCommandUI('/status')")
 	await("document.getElementById('status-content').textContent.includes('Tokens · VS Code estimates') && document.getElementById('status-content').textContent.includes('175 in / 13 out')")
+	script("document.getElementById('status-dialog').close()")
+	bridgeEmptyResponse.Store(true)
+	failedBridgeReply := waitRun(t, a, postChat(t, a, bridgeReply.ChatID, "Add a checklist item.").ID)
+	bridgeEmptyResponse.Store(false)
+	if failedBridgeReply.Status != "failed" {
+		t.Fatalf("empty bridge fixture should fail, got %q", failedBridgeReply.Status)
+	}
+	script("refresh()")
+	await(fmt.Sprintf(`document.querySelector('#turn-%s .reply-usage')?.textContent === '175 in / — out tokens (est.)'`, failedBridgeReply.ID))
+	script("openCommandUI('/status')")
+	await(`Array.from(document.querySelectorAll('#status-content .status-row')).some(row =>
+		row.querySelector('dt').textContent === 'Tokens · VS Code estimates' &&
+		row.querySelector('dd').textContent === '350 in / 13 out · coverage 2/2 input, 1/2 output requests')`)
 	script("document.getElementById('status-dialog').close()")
 	if w := callAPI(t, a, "DELETE", "/api/chats/"+bridgeReply.ChatID, nil, nil); w.Code != 200 {
 		t.Fatal(w.Body.String())

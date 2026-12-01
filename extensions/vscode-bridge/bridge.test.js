@@ -139,6 +139,52 @@ test('token estimates include the submitted messages and tools and count visible
   assert.deepEqual(result.body.liteagent_usage_estimate, {input_tokens: 14, output_tokens: 7});
   assert.equal(result.body.usage, undefined);
 });
+test('string-only tokenizers can estimate translated input without rejecting inference', async t => {
+  let requests = 0;
+  const selected = model({
+    maxInputTokens: 10,
+    async countTokens(value) {
+      if (value instanceof LanguageModelChatMessage) throw new Error('unsupported structured count');
+      if (value === 'Hello') return 2;
+      const input = JSON.parse(value);
+      assert.equal(input.messages[0].content[0].value, 'Read this');
+      assert.equal(input.tools[0].name, 'filesystem_read');
+      return 12;
+    },
+    async sendRequest(_messages, options) {
+      requests++;
+      assert.equal(options.tools[0].name, 'filesystem_read');
+      return {stream: (async function* () { yield new LanguageModelTextPart('Hello'); })()};
+    }
+  });
+  const {request} = await fixture(t, [selected]);
+  const result = await request('/chat/completions', {model: modelID(selected), tools, messages: [{role: 'user', content: 'Read this'}]});
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.body.liteagent_usage_estimate, {input_tokens: 12, output_tokens: 2});
+  assert.equal(requests, 1);
+});
+test('an unresponsive input tokenizer leaves the successful request with an output count', async t => {
+  let countCancelled = false;
+  const selected = model({async countTokens(value, cancellation) {
+    if (value === 'Hello') return 4;
+    cancellation.onCancellationRequested(() => { countCancelled = true; });
+    return new Promise(() => {});
+  }});
+  const {request} = await fixture(t, [selected]);
+  const result = await request('/chat/completions', {model: modelID(selected), messages: [{role: 'user', content: 'Count this'}]});
+  assert.equal(result.status, 200);
+  assert.equal(result.body.choices[0].message.content, 'Hello');
+  assert.deepEqual(result.body.liteagent_usage_estimate, {output_tokens: 4});
+  assert.equal(countCancelled, true);
+});
+test('zero counts of nonempty text leave usage unknown while preserving the answer', async t => {
+  const selected = model({countTokens: async () => 0});
+  const {request} = await fixture(t, [selected]);
+  const result = await request('/chat/completions', {model: modelID(selected), messages: [{role: 'user', content: 'Count this'}]});
+  assert.equal(result.status, 200);
+  assert.equal(result.body.choices[0].message.content, 'Hello');
+  assert.deepEqual(result.body.liteagent_usage_estimate, {});
+});
 test('an unavailable output tokenizer preserves the finished message and input count', async t => {
   const selected = model({async countTokens(value, cancellation) {
     if (value instanceof LanguageModelChatMessage) return 12;
@@ -169,8 +215,9 @@ test('thinking and additional response parts do not discard valid text or tool c
       yield new LanguageModelDataPart(Buffer.from('fixture-private-image'), 'image/png');
       yield new LanguageModelDataPart(Buffer.from('ephemeral'), 'cache_control');
       yield new LanguageModelTextPart('Reading ');
-      yield new LanguageModelDataPart(Buffer.from('**the report**'), 'text/markdown');
+      yield new LanguageModelDataPart(Buffer.from('**the report**'), 'Text/Markdown; charset="UTF-8"');
       yield new LanguageModelDataPart(Buffer.from(' 🌎.'), 'text/plain');
+      yield new LanguageModelDataPart(Buffer.from('fixture-private-other-encoding'), 'text/plain; charset=iso-8859-1');
       yield new LanguageModelToolCallPart('call-1', 'filesystem_read', {path: '~/report.txt'});
     })()};
   }});
@@ -215,6 +262,26 @@ test('thinking, images or unknown data alone are not a completed answer', async 
     assert.ok(!result.body.choices);
     assert.ok(!JSON.stringify(result).includes('fixture-private'));
   }
+});
+test('a truly empty response reports known input usage and tool context without retrying', async t => {
+  let requests = 0;
+  const selected = model({async sendRequest() {
+    requests++;
+    return {stream: (async function* () { yield new LanguageModelTextPart(''); })()};
+  }});
+  const {request} = await fixture(t, [selected]);
+  const body = {model: modelID(selected), messages: [{role: 'user', content: 'Hello'}]};
+  const plain = await request('/chat/completions', body);
+  assert.equal(plain.status, 502);
+  assert.match(plain.body.error.message, /empty response/);
+  assert.doesNotMatch(plain.body.error.message, /included tools/);
+  assert.deepEqual(plain.body.liteagent_usage_estimate, {input_tokens: 1});
+  assert.equal(requests, 1);
+  const withTools = await request('/chat/completions', {...body, tools});
+  assert.equal(withTools.status, 502);
+  assert.match(withTools.body.error.message, /empty response.*included tools/);
+  assert.deepEqual(withTools.body.liteagent_usage_estimate, {input_tokens: 2});
+  assert.equal(requests, 2);
 });
 test('a failure after auxiliary parts still discards every partial tool call', async t => {
   let requests = 0;

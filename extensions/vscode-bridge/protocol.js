@@ -1,8 +1,13 @@
 'use strict';
 const {createHash, randomUUID} = require('node:crypto');
+const {MIMEType} = require('node:util');
 
 class BridgeError extends Error {
-  constructor(status, message) { super(message); this.status = status; }
+  constructor(status, message, usageEstimate) {
+    super(message);
+    this.status = status;
+    this.usageEstimate = usageEstimate;
+  }
 }
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 function modelID(model) {
@@ -79,20 +84,22 @@ function cancellable(promise, token) {
   });
 }
 async function countTokens(model, value, token) {
+  if (token.isCancellationRequested) throw new BridgeError(408, 'Model request cancelled or timed out.');
   const count = await cancellable(model.countTokens(value, token), token);
   if (!Number.isSafeInteger(count) || count < 0 || count > 1e12) throw new BridgeError(502, 'The selected model returned an invalid token count.');
+  if (count === 0 && (typeof value !== 'string' || value.trim())) throw new BridgeError(502, 'The selected model could not count a nonempty token input.');
   return count;
 }
-async function estimateOutput(vscode, model, text, parent) {
+async function estimateTokens(vscode, parent, count) {
   if (parent.isCancellationRequested) throw new BridgeError(408, 'Model request cancelled or timed out.');
   const source = new vscode.CancellationTokenSource();
   const subscription = parent.onCancellationRequested(() => source.cancel());
   const timer = setTimeout(() => source.cancel(), 1000);
   try {
-    return await countTokens(model, text, source.token);
+    return await count(source.token);
   } catch {
     if (parent.isCancellationRequested) throw new BridgeError(408, 'Model request cancelled or timed out.');
-    // The response already completed. An unavailable tokenizer must not discard it.
+    // A provider tokenizer is optional for accounting, even if inference works.
     return undefined;
   } finally {
     clearTimeout(timer);
@@ -100,14 +107,33 @@ async function estimateOutput(vscode, model, text, parent) {
     source.dispose();
   }
 }
-async function completion(vscode, model, body, token) {
-  const {messages, tools, names} = requestParts(vscode, body);
-  let inputTokens = 0;
-  for (const message of messages) inputTokens += await countTokens(model, message, token);
-  if (tools.length) inputTokens += await countTokens(model, JSON.stringify(tools), token);
-  if (inputTokens > model.maxInputTokens) throw new BridgeError(400, 'Conversation and tools exceed this model’s input limit. Start a new chat or reduce the context.');
-  const options = tools.length ? {tools, toolMode: vscode.LanguageModelChatToolMode.Auto} : {};
-  const response = await cancellable(model.sendRequest(messages, options, token), token);
+async function estimateInput(vscode, model, messages, tools, parent) {
+  return estimateTokens(vscode, parent, async token => {
+    try {
+      let tokens = 0;
+      for (const message of messages) tokens += await countTokens(model, message, token);
+      if (tools.length) tokens += await countTokens(model, JSON.stringify(tools), token);
+      return {tokens, canCheckLimit: true};
+    } catch (error) {
+      if (token.isCancellationRequested) throw error;
+      // Some model providers can tokenize strings but reject structured messages.
+      const tokens = await countTokens(model, JSON.stringify({messages, tools}), token);
+      return {tokens, canCheckLimit: false};
+    }
+  });
+}
+function isUTF8Text(mimeType) {
+  if (typeof mimeType !== 'string') return false;
+  try {
+    const type = new MIMEType(mimeType);
+    if (type.essence !== 'text/plain' && type.essence !== 'text/markdown') return false;
+    const charset = type.params.get('charset')?.toLowerCase();
+    return charset === undefined || charset === 'utf-8' || charset === 'utf8';
+  } catch {
+    return false;
+  }
+}
+async function readModelResponse(vscode, response, names, token) {
   const iterator = response.stream[Symbol.asyncIterator]();
   let content = '', reasoning = '', bytes = 0, parts = 0, skipped = false;
   const calls = [], seen = new Set();
@@ -139,7 +165,7 @@ async function completion(vscode, model, body, token) {
     } else if (isPart(part, vscode.LanguageModelDataPart)) {
       if (!(part.data instanceof Uint8Array)) throw new BridgeError(502, 'The model returned invalid data. No partial response was used.');
       countBytes(part.data.byteLength);
-      if (part.mimeType === 'text/plain' || part.mimeType === 'text/markdown') {
+      if (isUTF8Text(part.mimeType)) {
         try { content += new TextDecoder('utf-8', {fatal: true}).decode(part.data); }
         catch { throw new BridgeError(502, 'The model returned invalid UTF-8 text data. No partial response was used.'); }
       } else skipped = true;
@@ -150,18 +176,34 @@ async function completion(vscode, model, body, token) {
       skipped = true;
     }
   }
-  if (!content && !calls.length) throw new BridgeError(502, skipped || reasoning
-    ? 'The model returned no supported answer text or tool calls. Thinking or other data alone cannot complete a reply.'
-    : 'The model returned an empty response.');
+  return {content, reasoning, calls, skipped};
+}
+async function completion(vscode, model, body, token) {
+  const {messages, tools, names} = requestParts(vscode, body);
+  const input = await estimateInput(vscode, model, messages, tools, token);
+  if (input?.canCheckLimit && input.tokens > model.maxInputTokens) throw new BridgeError(400, 'Conversation and tools exceed this model’s input limit. Start a new chat or reduce the context.');
+  const options = tools.length ? {tools, toolMode: vscode.LanguageModelChatToolMode.Auto} : {};
+  const response = await cancellable(model.sendRequest(messages, options, token), token);
+  const {content, reasoning, calls, skipped} = await readModelResponse(vscode, response, names, token);
+  const output = [content, reasoning, ...calls.map(call => call.function.name + '\n' + call.function.arguments)].filter(Boolean).join('\n');
+  const outputTokens = output ? await estimateTokens(vscode, token, countToken => countTokens(model, output, countToken)) : undefined;
+  const usage = {input_tokens: input?.tokens, output_tokens: outputTokens};
+  if (!content.trim() && !calls.length) {
+    const result = skipped || reasoning
+      ? 'The VS Code model returned no supported answer text or tool calls.'
+      : 'The VS Code model returned an empty response.';
+    const hint = tools.length
+      ? ' This request included tools. Use LiteAgent: Authorize and Test a Model in VS Code to test a plain prompt.'
+      : ' Check the model and provider in VS Code.';
+    throw new BridgeError(502, result + hint, usage);
+  }
   const message = {role: 'assistant', content};
   if (reasoning) message.reasoning_content = reasoning;
   if (calls.length) message.tool_calls = calls;
-  const output = [content, reasoning, ...calls.map(call => call.function.name + '\n' + call.function.arguments)].filter(Boolean).join('\n');
-  const outputTokens = await estimateOutput(vscode, model, output, token);
   return {
     id: 'chatcmpl-' + randomUUID(), object: 'chat.completion', created: Math.floor(Date.now() / 1000), model: body.model,
     choices: [{index: 0, message, finish_reason: calls.length ? 'tool_calls' : 'stop'}],
-    liteagent_usage_estimate: {input_tokens: inputTokens, output_tokens: outputTokens}
+    liteagent_usage_estimate: usage
   };
 }
-module.exports = {BridgeError, modelID, requestParts, cancellable, completion};
+module.exports = {BridgeError, modelID, requestParts, cancellable, readModelResponse, completion};

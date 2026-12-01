@@ -82,13 +82,30 @@ func jsonRequest(ctx context.Context, c Config, method, path string, body any, o
 		return modelRequestError(ctx, c, err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		origin := "provider"
 		detail := string(b)
+		if c.Provider == "vscode" {
+			origin = "VS Code bridge"
+			detail = "The bridge did not return a readable error message."
+			var failure struct {
+				Error struct {
+					Type    string `json:"type"`
+					Message string `json:"message"`
+				} `json:"error"`
+			}
+			if json.Unmarshal(b, &failure) == nil && failure.Error.Type == "bridge_error" {
+				captureUsage(ctx, c.Provider, b, false)
+				if message := strings.TrimSpace(failure.Error.Message); message != "" {
+					detail = message
+				}
+			}
+		}
 		if c.APIKey != "" {
 			detail = strings.ReplaceAll(detail, c.APIKey, "[key hidden]")
 		}
-		return fmt.Errorf("provider HTTP %d: %s", resp.StatusCode, cut(detail, 700))
+		return fmt.Errorf("%s HTTP %d: %s", origin, resp.StatusCode, cut(detail, 700))
 	}
-	captureUsage(ctx, c.Provider, b)
+	captureUsage(ctx, c.Provider, b, true)
 	if err = json.Unmarshal(b, out); err != nil {
 		return fmt.Errorf("invalid provider response: %w", err)
 	}

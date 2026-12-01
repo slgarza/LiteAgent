@@ -137,3 +137,34 @@ func TestVSCodeUsagePerReplyAndConversation(t *testing.T) {
 		t.Fatal("bridge usage did not survive reload")
 	}
 }
+
+func TestVSCodeFailedReplyKeepsBridgeUsageEstimate(t *testing.T) {
+	a := newTestApp(t)
+	var calls atomic.Int32
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusBadGateway)
+		fmt.Fprint(w, `{"error":{"type":"bridge_error","message":"The model returned an empty response."},"liteagent_usage_estimate":{"input_tokens":75},"usage":{"prompt_tokens":100,"completion_tokens":8}}`)
+	}))
+	defer model.Close()
+	if err := a.store.Update(func(st *State) error {
+		st.Config.Provider, st.Config.BaseURL, st.Config.Model = "vscode", model.URL, "fixture/model"
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	run := postChat(t, a, "", "Send a test prompt.")
+	done := waitRun(t, a, run.ID)
+	if done.Status != "failed" || done.Result != "VS Code bridge HTTP 502: The model returned an empty response." || calls.Load() != 1 {
+		t.Fatalf("unexpected reply: %s, %s (%d model calls)", done.Status, done.Result, calls.Load())
+	}
+	m := done.Metrics
+	if m == nil || m.Requests != 1 || m.UsageReports != 0 || m.EstimatedInputs != 1 || m.EstimatedOutputs != 0 ||
+		m.LastUsage.reported() || m.LastUsage.EstimatedInput == nil || *m.LastUsage.EstimatedInput != 75 || m.LastUsage.EstimatedOutput != nil {
+		t.Fatalf("incorrect metrics for failed reply: %+v", m)
+	}
+	status := postChat(t, a, run.ChatID, "/status")
+	if !strings.Contains(status.Result, "75 in / not reported out · coverage 1/1 input, 0/1 output") {
+		t.Fatal("failed reply's measured input missing from status")
+	}
+}
